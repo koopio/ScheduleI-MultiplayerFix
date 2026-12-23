@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Windows.Forms;
 
 namespace ScheduleSetup
 {
@@ -553,11 +555,117 @@ namespace ScheduleSetup
             Directory.Delete(link);
         }
 
-        static int Main(string[] args)
+        static Control Named(Control window, string text)
         {
-            if (args.Length != 1)
+            foreach (Control control in window.Controls) if (control.Text.Replace("&", "") == text) return control;
+            return null;
+        }
+
+        static bool Shows(Control window, string text)
+        {
+            foreach (Control control in window.Controls) if (control is Label && control.Text.Contains(text)) return true;
+            return false;
+        }
+
+        static Window Open(params string[] games)
+        {
+            var window = new Window(new List<string>(games)) { Opacity = 0, ShowInTaskbar = false };
+            window.Show();
+            Application.DoEvents();
+            return window;
+        }
+
+        static bool Wait(Window window, string text)
+        {
+            for (var watch = Stopwatch.StartNew(); watch.Elapsed.TotalSeconds < 120; Thread.Sleep(10))
             {
-                Console.WriteLine("Usage: InstallerChecks <scratch folder>");
+                Application.DoEvents();
+                if (Shows(window, text)) return true;
+            }
+            return false;
+        }
+
+        static bool Fits(Control control, string text)
+        {
+            var size = TextRenderer.MeasureText(text, control.Font, new Size(control.Width, int.MaxValue), TextFormatFlags.WordBreak);
+            if (size.Width <= control.Width && size.Height <= control.Height) return true;
+            Console.WriteLine("      cut off: " + text);
+            return false;
+        }
+
+        static void Interface(string image)
+        {
+            string game = Game("Window"), other = Game("Window 2");
+            using (var window = Open())
+            {
+                Check(!Named(window, "Install mod").Enabled && !Named(window, "Remove mod").Enabled && Shows(window, "No game folder"), "Start without a game folder");
+                var order = new List<string>();
+                var keys = new HashSet<char>();
+                bool named = true;
+                for (var c = window.GetNextControl(null, true); c != null; c = window.GetNextControl(c, true))
+                {
+                    if (!c.TabStop || c is Label) continue;
+                    order.Add(c is TextBox ? c.AccessibleName : c.Text.Replace("&", ""));
+                    if (c is Button) named &= c.Text.Contains("&") && keys.Add(char.ToLowerInvariant(c.Text[c.Text.IndexOf('&') + 1]));
+                }
+                Check(String.Join("|", order) == "Game folder|Find in Steam|Choose folder|Choose .exe|Install mod|Remove mod|Open logs", "Follow the visual order with the Tab key");
+                Check(named, "Give every button its own access key");
+                window.Close();
+            }
+            using (var window = Open(game, other))
+            {
+                Check(Named(window, "Install mod").Enabled && !Named(window, "Remove mod").Enabled && Shows(window, "Folder 1 of 2"), "Offer installation and mention a second game folder");
+                GameSetup.Reached = s => { if (s == "activate") throw new IOException("synthetic"); };
+                ((Button)Named(window, "Install mod")).PerformClick();
+                bool locked = true;
+                foreach (var name in new[] { "Find in Steam", "Choose folder", "Choose .exe", "Install mod", "Remove mod" }) locked &= !Named(window, name).Enabled;
+                window.Close();
+                Check(locked && window.Visible, "Lock the actions and stay open while working");
+                Check(Wait(window, "Setup stopped") && Shows(window, Undone) && Named(window, "Install mod").Enabled, "Show a failure in words and allow another try");
+                GameSetup.Reached = null;
+                ((Button)Named(window, "Install mod")).PerformClick();
+                Check(Wait(window, "Finished") && Shows(window, "Start Schedule I") && Named(window, "Verify and update").Enabled && Named(window, "Remove mod").Enabled, "Install from the window");
+                window.Close();
+            }
+            using (var window = Open(game))
+            {
+                Check(Named(window, "Verify and update").Enabled && Named(window, "Remove mod").Enabled, "Offer an update and removal for an installed mod");
+                foreach (var folder in new[] { game, other }) texts.Add(new GameSetup(folder).Plan());
+                Control status = null;
+                bool fits = true, clean = true;
+                foreach (Control c in window.Controls)
+                {
+                    if (!(c is TextBox)) fits &= Fits(c, c.Text.Replace("&", ""));
+                    if (c is Label) status = c;
+                }
+                foreach (var text in texts)
+                {
+                    fits &= Fits(status, text);
+                    clean &= !text.Contains(scratch) && !text.Contains(@":\") && !text.Contains("synthetic") && !text.Contains("Exception");
+                }
+                Check(fits, "Fit every label and all " + texts.Count + " messages at this display scale");
+                Check(clean, "Keep full paths and raw errors out of every message");
+                if (image != null)
+                    using (var bitmap = new Bitmap(window.Width, window.Height))
+                    {
+                        window.DrawToBitmap(bitmap, new Rectangle(0, 0, window.Width, window.Height));
+                        bitmap.Save(image, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                window.Close();
+            }
+            File.WriteAllText(Path.Combine(game, Metadata), "other build");
+            using (var window = Open(game))
+            {
+                Check(!Named(window, "Verify and update").Enabled && Named(window, "Remove mod").Enabled && Shows(window, "still remove"), "Allow only removal on an unsupported build");
+                window.Close();
+            }
+        }
+
+        [STAThread] static int Main(string[] args)
+        {
+            if (args.Length < 1 || args.Length > 2)
+            {
+                Console.WriteLine("Usage: InstallerChecks <scratch folder> [window image.png]");
                 return 2;
             }
             string target = Path.GetFullPath(args[0]);
@@ -574,6 +682,11 @@ namespace ScheduleSetup
                 return 2;
             }
             Directory.CreateDirectory(scratch);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            // DoEvents would remove an automatically installed context, and results would arrive on another thread.
+            WindowsFormsSynchronizationContext.AutoInstall = false;
+            SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
             Scenario("Folder selection", Selection);
             Scenario("Messages and known builds", Messages);
             Scenario("Steam libraries", Steam);
@@ -582,7 +695,7 @@ namespace ScheduleSetup
             Scenario("Install, repair, update and remove", Lifecycle);
             Scenario("Power loss and existing loader", PowerLoss);
             Scenario("Links", Links);
-            Check(new List<string>(texts).TrueForAll(text => !text.Contains(scratch) && !text.Contains(@":\") && !text.Contains("synthetic")), "Keep full paths and raw errors out of every message");
+            Scenario("Window", delegate { Interface(args.Length > 1 ? Path.GetFullPath(args[1]) : null); });
             Scenario("Cleanup", delegate
             {
                 foreach (var file in Directory.GetFiles(scratch, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);

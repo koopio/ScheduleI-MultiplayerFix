@@ -34,12 +34,12 @@ namespace ScheduleSetup
                 {
                     try
                     {
-                        string dir = GameSetup.Find();
-                        if (dir == "") return 2;
-                        new GameSetup(dir).Run(args[0] == "--remove", delegate {});
+                        var found = GameSetup.Find();
+                        if (found.Count == 0) return 2;
+                        new GameSetup(found[0]).Run(args[0] == "--remove", delegate {});
                         return 0;
                     }
-                    catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+                    catch (Exception ex) { Console.Error.WriteLine(GameSetup.Explain(ex)); return 1; }
                 }
                 return 2;
             }
@@ -141,7 +141,11 @@ namespace ScheduleSetup
 
         void Discover()
         {
-            try { SelectGame(GameSetup.Find(), true); }
+            try
+            {
+                var found = GameSetup.Find();
+                SelectGame(found.Count == 0 ? "" : found[0], true);
+            }
             catch { SelectGame(""); }
         }
 
@@ -152,9 +156,9 @@ namespace ScheduleSetup
             try
             {
                 dir = GameSetup.FromSelection(dir);
-                compatible = dir != "" && new GameSetup(dir).Compatible;
+                compatible = dir != "" && new GameSetup(dir).Problem == null;
             }
-            catch (Exception ex) { dir = ""; error = ex.Message; }
+            catch (Exception ex) { dir = ""; error = GameSetup.Explain(ex); }
             folder.Text = dir;
             folder.SelectionLength = 0;
             status.ForeColor = Muted;
@@ -190,7 +194,7 @@ namespace ScheduleSetup
             }
             catch (Exception ex)
             {
-                message = ex is UnauthorizedAccessException ? "Windows denied write access. Check game folder permissions." : ex.Message;
+                message = GameSetup.Explain(ex);
                 status.ForeColor = Color.FromArgb(255,176,145);
             }
             busy = false;

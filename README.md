@@ -1,12 +1,18 @@
 # Schedule I Multiplayer Fix
 
-**Beta 0.3.0 · Windows x64 · Steam 0.4.7f12 (IL2CPP)**
+**Beta 0.3.0 · Windows x64 · Steam 0.4.7f12 (IL2CPP)** · [Český návod](README.cs.md)
 
-This unofficial mod targets multiplayer joins that stall or disconnect as a saved world grows. It gives Steam more room for bursts of data, changes when the host sends certain station updates and tracks progress on both PCs. A local report records where loading stopped. See the [investigation, sources and test results](docs/Multiplayer-investigation.md).
+This unofficial mod helps players join large Schedule I worlds. It gives Steam more room for bursts of data and changes when the host sends drying rack and mixing station updates. Each PC running the mod records its own loading progress.
+
+**Test status** · Three local Steam tests delivered all 16 messages with the larger queue. The original queue accepted 7, 8 and 8 messages. A complete join on a large save with two Steam accounts still needs testing. See the [investigation, sources and results](docs/Multiplayer-investigation.md).
 
 The installer and mod check the game metadata for build 25796331. Other builds, including Mono, are unsupported. The installer will not patch them. Export a backup and test on a copy of your world.
 
 ## Install and play
+
+**Who needs the mod?** Start with the host for station ordering and outgoing data. Install the same version on both PCs for client loading screen recovery, extra time during replication and a log from each side. Disable other network fixes during testing.
+
+**Where is setup?** If you already have the installer, follow the steps below. The GitHub source archive contains code only. To create the installer from a checkout, see [Build from source](#build-from-source).
 
 1. Close the game and run `ScheduleI-MultiplayerFix-Setup.exe`. The Windows installer includes [MelonLoader 0.7.5](https://github.com/LavaGang/MelonLoader/releases/tag/v0.7.5) and a private copy of [Microsoft .NET Runtime 6.0.36](https://dotnet.microsoft.com/en-us/download/dotnet/6.0) under the loader directory. Setup checks the embedded archive hashes. This package is unsigned.
 2. Check the detected folder. **Find in Steam** searches registered Steam libraries. You can also use **Choose folder**, **Choose .exe**, or drop the folder or `Schedule I.exe` onto the window.
@@ -14,7 +20,15 @@ The installer and mod check the game metadata for build 25796331. Other builds, 
 4. Launch Schedule I normally through Steam. The first launch needs internet access while MelonLoader prepares its Unity bindings. Allow several minutes. No extra launcher is needed.
 5. Look for **Multiplayer Fix** under **Quit** in the bottom-left corner of the main menu. **Active** means initialization succeeded. **Custom** indicates that some features were turned off in preferences. **Check logs** indicates a setup problem. A successful startup cannot guarantee that another player will finish loading.
 
-Start with the host. For the client timeout extension, client diagnostics and outgoing message protection on both sides, use the same build on both PCs. Avoid overlapping network patches during testing.
+## If a friend still cannot join
+
+| What the player sees | First check |
+| --- | --- |
+| Stuck on Syncing NPCBehaviors, NPCInventories or StorageEntity | On a copy of the world, finish a pending new recipe and retry. Then test active drying racks separately. Avoid deleting employees or save files. |
+| Player moves behind the loading screen | Check the client's SCREEN and STAGE entries. Movement alone cannot confirm that inventory and world data have arrived. |
+| Authentication failed | Check both Steam sessions and game versions. Close the prior connection and send a fresh invite. |
+| Host left the game | Compare CONNECTION_END, SEND_QUEUE and TIMEOUT on both PCs. Note which one appeared first. |
+| No menu indicator | Check ShowMenuStatus, the game build and the current MelonLoader log. |
 
 ## Diagnose a failed join
 
@@ -22,7 +36,7 @@ Open the installer and click **Open logs**. You can do this while playing. Look 
 
 | Entry | Meaning |
 | --- | --- |
-| BUILD, INFO, LIMIT | Verified game build, settings, installed hooks and the actual transport limit when first changed |
+| BUILD, CONFIG, INFO, LIMIT | Verified game build, settings, installed hooks and the actual transport limit when first changed |
 | TRANSPORT | Steam connection established, original limits and verified changes on this connection |
 | CONNECTION_END | Steam end code when available, with a suggested next check |
 | SEND_QUEUE | Steam reported a full send queue in a recognized transport message |
@@ -36,7 +50,19 @@ Open the installer and click **Open logs**. You can do this while playing. Look 
 
 The mod reads new lines from the local Unity `Player.log` for selected English error patterns. It writes predefined messages, local timestamps, phase labels and temporary peer numbers. It does not copy raw lines, chat, Steam IDs, authentication tickets or save data. No mod reports are uploaded automatically.
 
-For a bug report, compare timestamps on the host and client, including any clock offset. Note the build, other mods, whether a fresh save works, the last stage on each PC and the first error. Review excerpts before sharing. Raw Unity and MelonLoader logs may contain private details.
+For a bug report, compare timestamps on the host and client, including any clock offset. Review excerpts before sharing. Raw Unity and MelonLoader logs may contain private details.
+
+```text
+Game build and mod version on each PC:
+Other mods:
+Who has the fix installed (host, client, both):
+Joining before world load or after:
+Does a fresh world work:
+Active custom recipes or drying racks:
+Last host and client stages with local times:
+First warning or error on each PC:
+Steps to reproduce and number of failed attempts:
+```
 
 ## What changes during a join
 
@@ -71,7 +97,7 @@ New-Item -ItemType Directory -Force build | Out-Null
 ./installer/build.ps1 -Cache "$PWD/build" -Destination "$PWD/build/ScheduleI-MultiplayerFix-Setup.exe"
 ```
 
-The build script verifies the two archive downloads against pinned checksums. Original license and notice files are included in those archives. The repository excludes game assemblies, user data and packaged binaries.
+Run `build\ScheduleI-MultiplayerFix-Setup.exe` after packaging. The build script verifies the two archive downloads against pinned checksums. Original license and notice files are included in those archives. The repository excludes game assemblies, user data and packaged binaries.
 
 ## Verification and limits
 

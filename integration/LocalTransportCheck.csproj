@@ -3,14 +3,19 @@
     <TargetFramework>net6.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <AssemblyName>LocalTransportCheck</AssemblyName>
-    <ML>$(GamePath)\MelonLoader</ML>
   </PropertyGroup>
+  <!-- LoaderPath is the MelonLoader folder of the pinned loader archive. No game files are needed. -->
   <ItemGroup>
+    <Compile Include="LocalTransportCheck.cs;HookCheck.cs" />
     <Compile Include="../src/SteamLimits.cs" Link="SteamLimits.cs" />
-    <Reference Include="MelonLoader" HintPath="$(ML)\net6\MelonLoader.dll" Private="false" />
-    <Reference Include="Il2CppInterop.Runtime" HintPath="$(ML)\net6\Il2CppInterop.Runtime.dll" Private="false" />
-    <Reference Include="Il2Cppmscorlib" HintPath="$(ML)\Il2CppAssemblies\Il2Cppmscorlib.dll" Private="false" />
-    <Reference Include="Il2Cppcom.rlabrecque.steamworks.net" HintPath="$(ML)\Il2CppAssemblies\Il2Cppcom.rlabrecque.steamworks.net.dll" Private="false" />
+    <Reference Include="MelonLoader" HintPath="$(LoaderPath)/net6/MelonLoader.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(LoaderPath)/net6/0Harmony.dll" Private="false" />
+    <Reference Include="Iced" HintPath="$(LoaderPath)/net6/Iced.dll" Private="false" />
+    <Reference Include="Il2CppInterop.Common" HintPath="$(LoaderPath)/net6/Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="Il2CppInterop.Runtime" HintPath="$(LoaderPath)/net6/Il2CppInterop.Runtime.dll" Private="false" />
   </ItemGroup>
 </Project>

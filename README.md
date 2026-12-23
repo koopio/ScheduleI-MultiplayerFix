@@ -1,56 +1,72 @@
 # Schedule I Multiplayer Fix
 
-**Experimentální verze 0.1.0-alpha.1 pro Windows, Schedule I 0.4.7 (Steam build 25796331, IL2CPP).** Cílem je vyřešit případy, kdy se stejná skupina připojí do nového světa, ale v rozehrané hře se načítání pokaždé zastaví jinde. Sestavení a samostatné testy logiky prošly. Funkčnost přímo ve hře zatím není ověřená.
+**Beta 0.2.2 · Windows x64 · Steam 0.4.7f12 (IL2CPP)**
 
-## Co funguje v kódu a co potřebuje ověřit
+This unofficial mod targets multiplayer joins that stall or disconnect as a saved world grows. It limits oversized Steam messages, tracks loading progress and attempts to resolve two specific causes of failed joins. It also writes a local report to help tell a slow join from a failed one.
 
-| Příznak | Zásah | Kde |
-| --- | --- | --- |
-| Odpojení „Host left game“ při přenosu velkého množství dat | Zastropuje hodnotu vrácenou FishySteamworks.GetMTU na 511 KiB. Dělení dat zajišťuje FishNet. Menší hodnoty zůstávají beze změny. | Na odesílateli |
-| Pomalá synchronizace NPC nebo úložišť | Při změně úlohy v posledních 10 sekundách odloží vypršení časového limitu replikace. Nejvýše 30 sekund od prvního překročení limitu. | Na připojujícím se počítači |
-| Aktivní sušáky s vlastní směsí | Volitelně zdrží cílené zprávy sušáků do odeslání definic produktů konkrétnímu hráči. | U hostitele, ve výchozím stavu vypnuto |
-| Loading World, Spawning Player, Syncing NPCBehaviors, NPCInventory, WorldStorageEntity | Zapisuje rozpoznané fáze načítání. Samotný název na obrazovce neurčuje příčinu. | Fáze na klientovi, začátek a konec přenosu na hostiteli |
-| Authentication failed, opakovaný vstup | Zapisuje výsledek ověření, pokud ho hra oznámí. Nemění relace Steamu ani pravidla přístupu. | U hostitele |
-| Nelze přijmout pozvánku do lobby před načítáním | Zatím bez opravy. Jde o jinou fázi než přenos světa. | V plánu |
+The installer and mod check the game metadata for build 25796331. Other builds, including Mono, are unsupported. The installer will not patch them. Export a backup and test on a copy of your world.
 
-Mod nečte ani neupravuje soubory uložených světů. Běžné ukládání hry dál funguje. Testuj na kopii světa, zvlášť pokud zapínáš experimentální řazení zpráv.
+## Install and play
 
-## První test
+1. Close the game and run `ScheduleI-MultiplayerFix-Setup.exe`. The Windows installer includes [MelonLoader 0.7.5](https://github.com/LavaGang/MelonLoader/releases/tag/v0.7.5) and a private copy of [Microsoft .NET Runtime 6.0.36](https://dotnet.microsoft.com/en-us/download/dotnet/6.0) under the loader directory. Setup checks the embedded archive hashes. This package is unsigned.
+2. Check the detected folder. **Find in Steam** searches registered Steam libraries. You can also use **Choose folder**, **Choose .exe**, or drop the folder or `Schedule I.exe` onto the window.
+3. Click **Install mod**. Use **Verify and update** if a recognized version is already present. Setup stops if it detects an incompatible loader or an unknown DLL with the same name.
+4. Launch Schedule I normally through Steam. The first launch needs internet access while MelonLoader prepares its Unity bindings. Allow several minutes. No extra launcher is needed.
+5. Look for **Multiplayer Fix** under **Quit** in the bottom-left corner of the main menu. **Active** means initialization succeeded. **Custom** indicates that some features were turned off in preferences. **Check logs** indicates a setup problem. A successful startup cannot guarantee that another player will finish loading.
 
-1. Exportuj zálohu světa a poznamenej si verzi hry obou hráčů. Na kopii vyzkoušej připojení bez modu. Sleduj také, zda lze přijmout pozvánku do prázdné lobby.
-2. Nainstaluj [MelonLoader](https://github.com/LavaGang/MelonLoader) pro Schedule I. Sestavení používá API 0.7.3. Hru jednou spusť a ukonči.
-3. Do složky `Schedule I/Mods` vlož pouze `ScheduleI.MultiplayerFix.dll`. Začni u hostitele. Pro časovou rezervu a přehled fází přidej mod i klientovi. Při prvním testu vynech jiné síťové mody, které mohou měnit stejné funkce.
-4. V `Schedule I/MelonLoader/Latest.log` vyhledej `Hooked` a `Skipped`. Přeskočenou funkci považuj za neaktivní. Poznamenej si poslední fázi na klientovi a odpovídající čas u hostitele. Při sdílení výřezu odstraň jména, Steam ID a místní cesty.
-5. Ověř opakované připojení, stav zásob, vlastní směsi, sušáky, zaměstnance a zákazníky na obou počítačích. Při rozdílech nepřepisuj původní svět. Pro odinstalaci ukonči hru a vyjmi DLL ze složky Mods.
+Start with the host. For the client timeout extension, client diagnostics and outgoing message protection on both sides, use the same build on both PCs. Avoid overlapping network patches during testing.
 
-V `UserData/MelonPreferences.cfg` lze po ukončení hry změnit položky v sekci `[ScheduleIMultiplayerFix]` a potom hru znovu spustit.
+## Diagnose a failed join
 
-| Volba | Výchozí hodnota |
+Open the installer and click **Open logs**. You can do this while playing. Look for `Latest.log` in `%LOCALAPPDATA%\ScheduleI-MultiplayerFix\Logs`. The previous four sessions are kept as `Previous-1.log` through `Previous-4.log`. Each log is limited to about 2 MiB. Check the date at the top after a failed start. If the mod never loaded, use `MelonLoader\Latest.log` in the game folder instead.
+
+| Entry | Meaning |
 | --- | --- |
-| LimitSteamMessages | true |
-| ClientProgressGrace | true |
-| ExperimentalRackOrder | false |
+| BUILD, INFO, LIMIT | Verified game build, settings, installed hooks and the actual transport limit when first changed |
+| STAGE | Local loading stage or the last task sent to a numbered remote peer |
+| WAIT | The same reported stage lasted at least 20 seconds. Work may still be progressing. |
+| AUTH_FAILED, DUPLICATE_AUTH | An authentication rejection or a matching Steam error was observed. |
+| MESSAGE_SIZE, TIMEOUT, HOST_LOST | The transport or game reported a problem. Host loss by itself does not identify a cause. |
+| EXCEPTION | A known exception pattern appeared in the game log. It may be unrelated to the join. |
+| WARN, END | A fallback, phase ending, disconnect or exit. Host completion does not confirm client receipt. |
 
-Experimentální režim využívá informaci hostitele o odeslání dat. Přijetí klientem není potvrzené. Po 15 sekundách nebo těsně před koncem replikace zkusí odeslat zbývající operace i bez potvrzení připravenosti. Odpojené hráče a zaniklé objekty vynechá. Změny obsahu sušáků během čekání mohou způsobit nesoulad. Při ověřování tuto volbu měň jako jedinou.
+The mod reads new lines from the local Unity `Player.log` for selected English error patterns. It writes predefined messages, local timestamps, phase labels and temporary peer numbers. It does not copy raw lines, chat, Steam IDs, authentication tickets or save data. No mod reports are uploaded automatically.
 
-## Sestavení
+For a bug report, compare timestamps on the host and client, including any clock offset. Note the build, other mods, whether a fresh save works, the last stage on each PC and the first error. Review excerpts before sharing. Raw Unity and MelonLoader logs may contain private details.
 
-Stačí .NET 8 SDK a přístup k NuGetu. Knihovny hry se hledají za běhu. Repozitář neobsahuje herní soubory.
+## What changes during a join
+
+All five options default to `true`. Edit the `[ScheduleIMultiplayerFix]` section of `UserData\MelonPreferences.cfg` with the game closed.
+
+| Option | Behavior |
+| --- | --- |
+| LimitSteamMessages | Caps a FishySteamworks MTU above 512 KiB at 511 KiB. Smaller values remain unchanged. FishNet handles splitting. |
+| ClientProgressGrace | Delays the replication timeout only after task changes in the last 10 seconds, for at most 30 seconds from the first timeout. |
+| ExperimentalRackOrder | Delays targeted drying rack operations while the host is still sending product definitions. Uses a per-peer queue and a 15-second fallback, with early release before host completion. |
+| CloseStaleSessions | Attempts to end a disconnected remote user's remaining Steam session when the game has removed its association and no corresponding cleanup was observed. Does not change authentication results. |
+| ShowMenuStatus | Shows the local initialization state in the main menu. |
+
+Rack ordering is experimental. The host can observe a send before a client has received the data. A changed rack or interrupted join may still go out of sync. The mod avoids blindly replaying actions that could duplicate items. It does not fix Steam invitation failures before the game begins connecting.
+
+## Remove
+
+Close the game, reopen setup and click **Remove mod**. The DLL moves to a backup outside `Mods`. If setup owns the bundled loader and the Mods, Plugins and UserLibs folders are empty, setup disables the loader by renaming its verified bootstrap DLL. Other loader installations are left in place. Backups, logs, settings and support files remain. Setup can reactivate the bundled loader later.
+
+## Build from source
+
+Use the .NET 8 SDK. Building the mod does not require game files. Packaging requires Windows x64 and the .NET Framework compiler. Run from the repository root in PowerShell.
 
 ```powershell
 dotnet build src/MultiplayerFix.csproj -c Release
 dotnet run --project tests/Tests.csproj -c Release
+New-Item -ItemType Directory -Force build | Out-Null
+./installer/build.ps1 -Cache "$PWD/build" -Destination "$PWD/build/ScheduleI-MultiplayerFix-Setup.exe"
 ```
 
-Výsledkem je `src/bin/Release/net6.0/ScheduleI.MultiplayerFix.dll`. Testy používají zdrojový soubor JoinPolicy.cs. Pokrývají limity zpráv, opakování fází, časové limity, oddělení front hráčů a řazení operací. Ověření vazeb Harmony, chování Steamu a úspěchu připojení vyžaduje hru.
+The build script verifies the two archive downloads against pinned checksums. Original license and notice files are included in those archives. The repository excludes game assemblies, user data and packaged binaries.
 
-## Další práce
+## Verification and limits
 
-- U každého selhání odlišit čekání na pozvánku, ověření, vytváření hráče a replikaci světa. Změřit průběh fronty při připojení dvou hráčů naráz.
-- Při podezření na přetížení ověřit skutečné velikosti zpráv a dobu čekání. Ladit dávkování až podle naměřených údajů.
-- Při chybě opakovaného připojení ověřit ukončení předchozí relace. Automaticky neopakovat operace, které by mohly zdvojit položky.
-- Ověřit další verze samostatně. [Beta 0.4.8](https://steamdb.info/patchnotes/27164988/) mění pořadí síťových dat.
+The tests cover timeout policy, queue order and isolation, disconnects, session cleanup decisions, log classification, privacy and rotation. Installer checks exercise discovery, rollback, update and removal using a separate test folder. Live testing has covered startup on build 0.4.7f12. A real large-save multiplayer test with two Steam accounts is still needed. Compare NPC inventories, storage and active drying racks on both PCs before saving over an existing world.
 
-## Podklady
-
-[Změny síťové fronty ve hře](https://steamdb.info/patchnotes/20814563/), [hlášení hráčů](https://steamcommunity.com/app/3164500/discussions/1/594035123771881466/) a popisy souvisejících komunitních modů [Join Game Fix](https://www.nexusmods.com/schedule1/mods/2546) a [Host Left Game Fix](https://www.nexusmods.com/schedule1/mods/2572). Tento projekt má vlastní implementaci.
+Background reading includes the [game's replication queue update](https://steamdb.info/patchnotes/20814563/), [player reports](https://steamcommunity.com/app/3164500/discussions/1/594035123771881466/), [Steam session API](https://partner.steamgames.com/doc/api/iSteamUser) and community descriptions of [Join Game Fix](https://www.nexusmods.com/schedule1/mods/2546) and [Host Left Game Fix](https://www.nexusmods.com/schedule1/mods/2572).

@@ -3,7 +3,7 @@ namespace MultiplayerFix;
 internal sealed class JoinPolicy
 {
     // Stay below Steam's 512 KiB ceiling. Let FishNet do its own framing and splitting.
-    internal static int LimitMtu(int original) => Math.Min(original, 512 * 1024 - 1024);
+    internal static int LimitMtu(int original) => original > 512 * 1024 ? 511 * 1024 : original;
 
     private bool joining;
     private double lastProgress;
@@ -38,6 +38,7 @@ internal sealed class JoinPolicy
     // Never print game-provided text, player names, IDs or modded item names.
     internal static string Stage(string? value)
     {
+        value = value?.Replace(" ", string.Empty);
         foreach (var label in new[] { "NPCBehavio", "NPCInventory", "WorldStorage",
             "DryingRack", "Product", "SpawningPlayer", "LoadingWorld", "WaitingForAuth",
             "LoadingScene", "Initializing", "LoadingData", "WaitingForHost" })
@@ -55,16 +56,17 @@ internal sealed class PendingRacks
     internal sealed record Entry(Func<bool> Alive, Func<bool> Ready, Action Send, double Added);
     private readonly Dictionary<IntPtr, Queue<Entry>> queues = new();
     internal int Count { get; private set; }
+    internal const int Limit = 2048;
 
     internal bool Hold(IntPtr peer, Entry item)
     {
         if (peer == IntPtr.Zero || !item.Alive()) return false;
         if (!queues.TryGetValue(peer, out var queue))
         {
-            if (item.Ready() || Count >= 2048) return false;
+            if (item.Ready() || Count >= Limit) return false;
             queues.Add(peer, queue = new());
         }
-        if (Count >= 2048) return false;
+        if (Count >= Limit) return false;
         queue.Enqueue(item);
         Count++;
         return true;
@@ -78,6 +80,7 @@ internal sealed class PendingRacks
             if (finish.HasValue && finish != pair.Key) continue;
             var queue = pair.Value;
             int sent = 0;
+            bool reported = false;
             while (queue.TryPeek(out var item) && (finish.HasValue || sent < 16))
             {
                 bool alive;
@@ -85,30 +88,58 @@ internal sealed class PendingRacks
                 try
                 {
                     alive = item.Alive();
-                    ready = alive && item.Ready();
                 }
                 catch
                 {
                     alive = false;
-                    ready = false;
                     warn("Could not verify rack/peer lifetime.");
                 }
+                try { ready = alive && item.Ready(); }
+                catch { ready = false; }
                 if (alive && !ready && !finish.HasValue && now - item.Added < 15) break;
                 queue.Dequeue();
                 Count--;
                 if (!alive) continue;
-                if (!ready) warn("Product data not confirmed. Releasing original RPC at deadline.");
+                if (!ready && !reported)
+                {
+                    reported = true;
+                    warn("Product data not confirmed. Releasing original RPC at deadline.");
+                }
                 sent++;
                 try { item.Send(); }
                 catch { warn("Rack RPC failed. Not retrying a potentially delivered operation."); }
             }
-            if (queue.Count == 0) queues.Remove(pair.Key);
+            if (queue.Count == 0 && queues.TryGetValue(pair.Key, out var current) && current == queue)
+                queues.Remove(pair.Key);
         }
+    }
+
+    internal void Discard(IntPtr peer)
+    {
+        if (!queues.Remove(peer, out var queue)) return;
+        Count -= queue.Count;
+        queue.Clear();
     }
 
     internal void Clear()
     {
+        foreach (var q in queues.Values) q.Clear();
         queues.Clear();
         Count = 0;
+    }
+}
+
+internal sealed class SessionEnd
+{
+    private readonly ulong account;
+    private bool closed;
+
+    internal SessionEnd(ulong id) => account = id;
+    internal void Observed(ulong id) { if (account == id) closed = true; }
+    internal bool Claim(bool remoteStopped, bool stillInUse)
+    {
+        if (closed || account == 0 || !remoteStopped || stillInUse) return false;
+        closed = true;
+        return true;
     }
 }

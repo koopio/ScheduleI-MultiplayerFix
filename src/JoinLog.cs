@@ -7,7 +7,7 @@ namespace MultiplayerFix;
 // reach disk. Never copy a raw game log line or exception message into the report.
 internal sealed class JoinLog : IDisposable
 {
-    internal const string Version = "0.3.0";
+    internal const string Version = "0.4.0";
     internal const string Name = "Latest.log";
 
     // What the caller knows when a stage ends. Received keeps the attempt open, because

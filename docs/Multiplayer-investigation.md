@@ -1,26 +1,122 @@
 # Multiplayer join investigation
 
-**Beta 0.3.0 • Windows x64 • Steam build 25796331 • 0.4.7f12 IL2CPP**
+**Beta 0.4.0 • Windows x64 • Steam build 25796331 • 0.4.7f12 IL2CPP • Sources reviewed on 23 December 2026**
 
-A full Steam send queue was reproducible on one PC. A larger queue resolved the test burst in all three trials. No two-account test has established which failure occurs in a particular late-game save. There is no verified entity threshold or guaranteed failing public save in this investigation.
+"Cannot join" covers at least four separate problems: a stalled loading screen, a failed authentication, a lost connection, and damaged or outdated save data. This page records what is known about each, how strong the evidence is, and what the mod does about it.
 
-## Reading the reports
+## Findings
 
-| Observation and evidence | What to check in this build |
-| --- | --- |
-| [Steam players](https://steamcommunity.com/app/3164500/discussions/1/795584078204168598/) report stalls on storage. Other players see [NPC inventory or behavior](https://steamcommunity.com/app/3164500/discussions/3/687490776811196349/) and describe changing several things at once. | Compare the last stages on both PCs. A label shows the last observed progress. It does not establish that the object in that label is broken. Avoid deleting NPCs or property files. |
-| [Reddit reports](https://www.reddit.com/r/Schedule_I/comments/1p7e5jz/fix_for_stuck_at_syncing_npc_inventories_or_npc/) associate active drying operations and pending recipes with failed joins. A [Steam discussion](https://steamcommunity.com/app/3164500/discussions/1/616556735178605831/) describes completing a new recipe before inviting a friend. [Join Game Fix](https://www.nexusmods.com/schedule1/mods/2546) describes a race between custom definitions and rack updates. | The host checks whether product data has been sent to this peer before releasing targeted station operations. See the deferral and fallback messages. A send does not confirm client receipt. Try finishing a pending recipe on a disposable copy if the join still fails. |
-| [Players can sometimes move behind a loading screen](https://steamcommunity.com/app/3164500/discussions/1/792200849038255457/). [Another group](https://www.reddit.com/r/Schedule_I/comments/1o4b2ny/cant_join_my_friends_world_after_crash/) reported this during initialization after a crash. | Movement alone is unsafe as a readiness check. The client must receive replication completion and observe a loaded game scene, no active load, a spawned and loaded local player, and an open non-tutorial screen for five seconds. The mod calls the game's normal close method once. It never sets completion or spawn flags. |
-| [Authentication failures](https://steamcommunity.com/app/3164500/discussions/3/588439869536389001/) can happen separately from world transfer. [Steam documents the auth session lifecycle](https://partner.steamgames.com/doc/api/ISteamUser#EndAuthSession). | Check for AUTH_FAILED or DUPLICATE_AUTH before replication. A cleanup attempt requires an authenticated remote that stopped, no matching cleanup observed and no remaining association. The game decides who is allowed to join. |
-| [Host loss reports](https://www.reddit.com/r/Schedule_I/comments/1jmnki3/host_left_the_game_issue/) and descriptions of [Host Left Game Fix](https://www.nexusmods.com/schedule1/mods/2572) and [ConnectionGuard](https://www.nexusmods.com/schedule1/mods/1741) describe disconnect symptoms. | Compare CONNECTION_END, TIMEOUT and HOST_LOST across PCs. A disconnect can have many causes. A route failure, Steam outage, invitation problem or real host shutdown cannot be repaired by changing the replication timer. |
+| Finding | Confidence | What the mod does |
+| --- | --- | --- |
+| When Steam's outgoing queue is full, the game's transport drops a reliable message for good. | **High** for the mechanism. It is visible in the upstream source and was reproduced with Valve's library. **Unknown** for how many real joins it affects. No public Schedule I log shows it. | Keeps the refused messages in order and sends them when Steam has room. |
+| Drying rack, mixer or new recipe data can reach a joining client before the product it refers to. | **Medium.** Many player reports and three official ordering fixes point to it. It was not reproduced here. | Delays targeted station updates while product data is still being sent to that player. |
+| A message above 512 KiB makes the transport close the connection. | **High** for the mechanism in the upstream source. **Low** as an explanation for a given "Host left the game". | Limits the message size that the transport offers to FishNet. |
+| A Steam session that was never ended can block the next join as a duplicate. | **Medium.** Two mod projects describe it, and Valve documents that each session must be ended. | Ends a leftover session only after the game has removed its association. |
+| The loading screen can stay open although the player is ready. | **Medium.** Players report moving behind it. | Asks the game to close it after five seconds of confirmed readiness. |
 
-The developer introduced [staggered replication in 0.4.1f12](https://steamdb.info/patchnotes/20814563/). The [0.4.8 open beta notes](https://steamdb.info/patchnotes/27164988/) mention a data ordering fix and NPC bandwidth changes. The precise affected operations are unclear. This package checks the 0.4.7f12 metadata fingerprint and skips other builds. Retest before extending support.
+The label on the loading screen is weak evidence. It shows the last observed progress, not the faulty object, and several groups saw it change between attempts.
 
-## Steam transport measurements
+## Player reports
 
-[Valve's send API](https://partner.steamgames.com/doc/api/ISteamNetworkingSockets#SendMessageToConnection) distinguishes an oversized individual message from a queue that cannot accept another send. The [reference implementation](https://github.com/ValveSoftware/GameNetworkingSockets/blob/master/src/steamnetworkingsockets/clientlib/csteamnetworkingsockets.cpp) also defines separate queue and connected timeout settings.
+The review covered 119 Steam threads and 74 official announcements. Reports with the same text or author count once. None were reproduced here. The amount of reports shows how common something is, not its cause.
 
-The installed game reported a FishySteamworks message budget of 1,048,576 bytes. The mod reduced it to 523,264 bytes for FishNet framing. The separate socket test used only 65,536-byte reliable messages. Each run attempted a burst of 16 messages with a fresh local pair. The sender stopped at the first refusal. The receiver checked every byte, message length and sequence. Each control stopped with `k_EResultLimitExceeded`.
+| Date | Report | Outcome |
+| --- | --- | --- |
+| Mar 2025 | Stuck on "Spawning Player" in an existing world | Host [emptied the racks, saved and made a new lobby](https://steamcommunity.com/app/3164500/discussions/1/599648400266303906/#c599648491836292211). Many replies confirm it. |
+| Apr 2025 | Same label, other workarounds failed | Joined after [clearing "new recipe unlocked" messages](https://steamcommunity.com/app/3164500/discussions/1/599648576856980391/?ctp=3#c599654119441992351). |
+| Oct 2025 | "Initializing" | Host [removed unnamed new products from the mixers](https://steamcommunity.com/app/3164500/discussions/1/594036180445809356/#c594036392035788615). A second player confirmed it. |
+| Dec 2025 | "Syncing NPCBehaviors" | Host [pressed DONE on one pending recipe](https://steamcommunity.com/app/3164500/discussions/1/616556735178605831/#c686365524184046595). A second player confirmed it. |
+| Jan 2026 | Racks compared by content | [Mixed products on racks blocked joining, pure ones did not](https://steamcommunity.com/app/3164500/discussions/1/599663123959618455/#c691998565820548357). |
+| Sep 2026 | 44 racks | [Removing all racks worked, putting some back failed, removing them again worked](https://steamcommunity.com/app/3164500/discussions/1/570422934214037670/#c565920039095639980). |
+| Sep–Nov 2026 | Active racks on recent versions | Several new threads, for example [this one](https://steamcommunity.com/app/3164500/discussions/3/706660344651807668/). |
+| Apr–Sep 2025 | Large amounts of trash | `cleartrash` [helped](https://steamcommunity.com/app/3164500/discussions/1/599648400266303906/?ctp=2#c599650845622111307) several groups and [failed](https://steamcommunity.com/app/3164500/discussions/1/695375086723698005/) for others. |
+| Jan 2026 | Late world | One player [waits about 15 minutes and then loads](https://steamcommunity.com/app/3164500/discussions/1/695375086723698005/#c695375086723704259). This fits a slow transfer. |
+| Apr, Sep 2025 | No racks at all | Players [were still stuck](https://steamcommunity.com/app/3164500/discussions/1/599648400266303906/?ctp=4#c599662433292966220). |
+| Nov 2025 | No racks, nothing in mixers, labs or ovens | [Still stuck](https://steamcommunity.com/app/3164500/discussions/1/616556735178603374/?ctp=2#c664970992295405575) after verifying and reinstalling. |
+| Nov 2025 | Same save, roles swapped | [The failure moved to the other player](https://steamcommunity.com/app/3164500/discussions/1/686363730789798580/#c690867591990743247), so it followed the joining role and not one PC. |
+| Aug 2025, Dec 2026 | Rejoin | A client [joined once, left and could not return](https://steamcommunity.com/app/3164500/discussions/3/615423851387500375/), also in a new world. [Similar report](https://steamcommunity.com/app/3164500/discussions/3/565926948899263150/) after a long session. |
+| Oct 2026 | "Authentication failed", both on Linux with Proton | The host [never registered a game connection](https://steamcommunity.com/app/3164500/discussions/3/588439869536389001/). Windows worked for the same pair. A Linux and Windows pair [also worked](https://steamcommunity.com/app/3164500/discussions/3/588439869536389001/#c588440207635929438). |
+| Mar 2025 – Jul 2026 | "Host left the game" | Clients drop [while the host keeps playing](https://steamcommunity.com/app/3164500/discussions/1/599648251203938730/). No lasting fix was found. |
+
+**Not read:** Nexus Mods, Thunderstore, SteamDB and Reddit refused automated access or were blocked, so statements about them come from search summaries. Searches in seven other languages found almost only English threads.
+
+## Official timeline
+
+| Date | Version | Relevant change |
+| --- | --- | --- |
+| 27–29 Mar 2025 | [Patch 3](https://store.steampowered.com/news/app/3164500/view/546730838559031462), [Patch 4](https://store.steampowered.com/news/app/3164500/view/546730838559032441) | Client timeout of 30 seconds. Automatic report when a join takes more than 90 seconds |
+| 27 Sep 2025 | [0.4.0f8](https://store.steampowered.com/news/app/3164500/view/546747327690310149) | Fixed heavy graffiti traffic, and configuration data arriving too early |
+| 2 Nov 2025 | [0.4.1](https://store.steampowered.com/news/app/3164500/view/779811868704244483) | Replication queue that spreads out join traffic. The developer calls exceeded bandwidth limits a likely cause of many connection issues |
+| 18 Nov 2025 | [0.4.1f12](https://store.steampowered.com/news/app/3164500/view/624438963127452000) | Large networking rewrite to reduce bandwidth |
+| 26 Dec 2025 | [0.4.2](https://store.steampowered.com/news/app/3164500/view/523111043238463501) | Fixed item data reaching a joining client before the created product |
+| 9 Oct 2026 | [0.4.7](https://store.steampowered.com/news/app/3164500/view/690894858003415257) | Current stable version. No join fix listed |
+| 5 Dec 2026 | [0.4.8 beta](https://store.steampowered.com/news/app/3164500/view/714545101887506361) | Fixed clients receiving data in the wrong order, and a drying rack index error |
+
+Reports about racks are older than the replication queue, so the queue cannot be their original cause. No official note mentions "Authentication failed" or "Host left the game".
+
+**The 0.4.8 beta is not supported.** It may make the station ordering unnecessary. A [compatibility tracker](https://github.com/ifBars/S1API/issues/454) also lists changes to loading code that this mod reads. The mod and setup check the game's metadata and refuse any build that was not verified. No two-player join result on 0.4.8 was found.
+
+## Join sequence and first check
+
+| Step | What happens | Sign of a problem | Log entries |
+| --- | --- | --- | --- |
+| 1. Invite and lobby | Steam connects the players in a lobby. No game connection yet | The friend never reaches a loading screen | None. The mod cannot see this step |
+| 2. Transport | FishySteamworks opens a Steam connection | The screen stays on connecting | TRANSPORT, CONNECTION_REJECTED, CONNECTION_END |
+| 3. Authentication | The host checks the Steam ticket | "Authentication failed" | AUTH_FAILED, DUPLICATE_AUTH |
+| 4. World transfer | The host's replication queue sends products, stations, storage and NPCs to one player | A sync label that does not change | STAGE, WAIT, SEND_WAIT, SEND_DONE, SEND_LOST |
+| 5. Completion | The host sends the end of replication and the client receives it | Host finished, client did not | SUMMARY on both PCs |
+| 6. World ready | The scene and the local player are loaded | The player moves behind the loading screen | SCREEN |
+| 7. Play and rejoin | Normal traffic. Leaving ends the connection and the Steam session | "Host left the game", or a second join fails | CONNECTION_LOST, HOST_LOST, DUPLICATE_AUTH |
+
+| First unusual entry | Meaning | Next step |
+| --- | --- | --- |
+| SEND_WAIT, then SEND_DONE on the host | The queue was full and nothing was lost on the way to Steam | If the client still stalls, look for its first EXCEPTION or BAD_PACKET |
+| SEND_LOST on the host | Data is missing on the client | Leave and rejoin |
+| SEND_QUEUE | The original loss happened, because HoldRefusedMessages is off or could not start | Turn the option on and check for a skipped hook |
+| No SEND entry, the client stops on a label | Data was sent but not processed, or arrived in the wrong order | On a copy of the world, finish pending recipes, then test active racks |
+| MESSAGE_SIZE or SEND_REJECTED | Steam did not accept one message | Compare the LIMIT entry on the sending PC |
+| DUPLICATE_AUTH | An earlier Steam session is still open | Restart both games and send a fresh invite |
+| CONNECTION_END or CONNECTION_LOST alone | The network path or the other game ended | Compare the time on both PCs |
+
+## Why refused messages are lost
+
+Valve's [send function](https://partner.steamgames.com/doc/api/ISteamNetworkingSockets#SendMessageToConnection) returns `k_EResultLimitExceeded` when the waiting data and the new message exceed the queue limit, 512 KiB by default. The [check](https://github.com/ValveSoftware/GameNetworkingSockets/blob/27706bd740db333167f4c6b7f7bf7723479f8aaa/src/steamnetworkingsockets/clientlib/steamnetworkingsockets_snp.cpp#L319-L324) runs before anything is queued, so Steam has definitely not taken the message and offering it again cannot duplicate it.
+
+FishySteamworks [logs the refusal and returns](https://github.com/FirstGearGames/FishySteamworks/blob/96c0c4cd213b4e61e331a149d2b453e8c7eee0bd/FishNet/Plugins/FishySteamworks/Core/CommonSocket.cs#L149-L159). FishNet never learns about it, because the transport's send method has no result. The reliable channel guarantees delivery only for messages that Steam accepted. The connection stays open and the receiver waits for data that will not come.
+
+The mod handles exactly this result:
+
+- Only reliable messages that Steam refused for a full queue are kept. Later reliable messages for the same player wait behind them, so the order never changes.
+- Any other result, or an exception, ends the holding for that player. Nothing with an unclear result is repeated.
+- Limits: 32 MiB and 65,536 messages for each player, 96 MiB in total, and 60 seconds without progress. After a limit the original behavior applies, and SEND_LOST is logged.
+- A disconnect discards everything held for that connection.
+- The mod offers messages at most ten times a second for each connection. This leaves room for movement and other short-lived updates.
+
+The game ships its own build of the transport. The references above show the upstream source. The [developer check](#repeating-the-developer-check) reports whether the game's own code reaches the hook.
+
+## Measurements
+
+### Refused messages, Valve's open-source library
+
+One Linux machine, encrypted local connection, default rate of 256 KiB per second. Every byte, length and position was checked.
+
+| 8 MiB sent at once in 64 KiB messages | Delivered | Finished after | Typical delay of short-lived updates |
+| --- | ---: | ---: | ---: |
+| Original, 512 KiB queue | 8/128 | 2.1 s | 1.1 s |
+| Mod 0.3.0, 2 MiB queue | 32/128 | 8.3 s | 4.5 s |
+| Refused messages kept, 512 KiB queue | **128/128** | 35.1 s | 1.9 s |
+| Refused messages kept, 2 MiB queue | **128/128** | 34.7 s | 8.1 s |
+
+- 508 runs covered bursts of 1 to 8 MiB, messages of 1, 64 and 511 KiB, 2% packet loss with a 100 ms round trip, and a receiver that stopped reading for 5 or 40 seconds. Keeping refused messages lost nothing in any run. Nothing was damaged, repeated or reordered. These runs were made before the pause described below was added. Afterwards the hook tests and one run for each of two message sizes were repeated, with the same delivery.
+- A larger queue does not finish sooner. It only delays short-lived updates about four times longer. For that reason IncreaseSteamQueue now applies only when refused messages are not kept.
+- With many 1 KiB messages, refilling the queue on every frame left almost no room for short-lived updates. After the pause of 0.1 seconds was added, 236 of 280 arrived. Without it, 36 of 268 did.
+- The mod's real hook gave the same result in a small test host: 64/64 messages of 64 KiB, 8/8 of 511 KiB and 4,096/4,096 of 1 KiB. If the hook itself fails in the middle of a transfer, the loss is logged and no older message arrives after a newer one.
+
+These runs do not include the Steam client, a relay, the game or a world. The amount of data in a real join was not measured. Valve's web page says the default rate is unlimited, while the open-source code uses 256 KiB per second. The mod logs the actual values under TRANSPORT.
+
+### Larger queue, Steam client in the game (0.3.0)
+
+An earlier check inside the supported game build used local pairs of the real Steam transport and bursts of 16 messages of 64 KiB. The sender stopped at the first refusal, always `k_EResultLimitExceeded`.
 
 | Run | Control received | With change | Change on the sending socket |
 | --- | ---: | ---: | --- |
@@ -28,33 +124,69 @@ The installed game reported a FishySteamworks message budget of 1,048,576 bytes.
 | 2 | 8/16 | 16/16 | Host path, queue and connected timeout |
 | 3 | 8/16 | 16/16 | Client path, queue and connected timeout |
 
-Steam readback confirmed 524,288 → 2,097,152 bytes for the send queue and 10,000 → 30,000 ms when the connected timeout was enabled. The first run isolates queue size. These results do not demonstrate a benefit from the timeout setting. Higher queue limits allow more data to wait, which may increase delay and memory use. A longer timeout can delay detection of a genuine disconnect.
+Steam readback confirmed 524,288 → 2,097,152 bytes and 10,000 → 30,000 ms. The game reported a transport message size of 1,048,576 bytes, twice Steam's limit. The mod reduced it to 523,264.
 
-The fixture uses the real local Steam transport with synthetic owner and callback inputs to the same limit-setting code. It does not simulate a remote lobby, real callback delivery, a save transfer, Steam authentication, relay latency or packet loss. Results can vary with timing. A larger burst can still fill the queue. The mod does not retry ambiguous sends.
+## Options reviewed
+
+| Option | Decision | Reason and open question |
+| --- | --- | --- |
+| HoldRefusedMessages | New, on | Removes a confirmed loss. A join that used to finish with missing data now takes longer, so a game timer could end it first. |
+| IncreaseSteamQueue | Kept as a fallback | Raises the limit, but a larger burst still loses data and other updates wait longer. |
+| LimitSteamMessages | Kept | Matches the documented Steam limit. |
+| ExtendSteamTimeout | Kept | Gives a stalled client more time. No measurement shows that it helps, and a real disconnect takes longer to notice. |
+| ClientProgressGrace | Kept | Bounded to 30 seconds and only while tasks change. |
+| ExperimentalRackOrder, OrderMixingStations | Kept, experimental | Fit the strongest reports. The game's method metadata lists no callers for some of the hooked methods, so the game might bypass them. The developer check reports this. |
+| CloseStaleLoadingScreen | Kept | Uses the game's own close method once and never sets a completion flag. |
+| CloseStaleSessions | Kept | Valve documents that each session must be ended. |
+| ShowMenuStatus | Kept | Display only. |
+
+## Strongest evidence against a full queue as the main cause
+
+1. Pressing DONE on one recipe, or removing one unnamed mix, fixed some joins. That removes almost no data.
+2. One player reports that mixed products on racks block joining and pure ones do not. This points to content, not size.
+3. The developer fixed three ordering bugs that match these reports. The game's own order can be wrong even if every message arrives.
+4. An exception can leave the same screen. A [published trace](https://github.com/alexanderisgood/Schedule2-Mod/pull/1) from a modded game shows one ending the client's loading.
+5. Small and new worlds also fail, and some failures happen only when rejoining.
+6. The game's replication queue already spreads out traffic since November 2025. Reports continued.
+7. No public log from this game shows a refused message.
+
+In favor of the queue: the developer's statement about bandwidth, the graffiti fix, improvements after clearing trash, and stalls that end after a long wait. Both explanations can be true at once, because a lost product definition looks exactly like one that arrives too late.
 
 ## Verification
 
-- 67 automated checks cover 1,000 randomized queue scenarios, all 128 combinations of screen readiness flags, disconnect and reconnect handling, Steam ownership checks, timeout boundaries, privacy and logging.
-- 15 installer checks cover discovery, manual selection, incompatible files, rollback, update, reactivation and removal in an isolated folder.
-- Live checks covered updating from 0.2.2, removing and reinstalling, a Steam launch, 23 hook registrations, the menu indicator and shutdown. An intermediate shutdown logged an exception in avatar eye animation outside a join. It did not repeat in the subsequent unmodified or final modded run. The report now records an allowlisted stack label and whether a load stage was being tracked.
-- The diagnostic module is excluded from setup. No player saves or original log files are distributed.
+| Check | Status for 0.4.0 |
+| --- | --- |
+| 165 automated checks: refused messages, limits, disconnects, station order, timeouts, readiness, sessions, logging and privacy | Passed on Linux |
+| 508 transport runs and the mod's hook with Valve's library | Passed on Linux, not the Steam client |
+| 124 installer checks: discovery, damaged and unknown files, interruption at each step, rollback, update, removal, window layout at 100% to 200% scaling | Passed under Wine |
+| Hook, transport check and method callers inside the game | **Not run yet** |
+| Installer with a real game installation | **Not run yet** |
+| Join with two Steam accounts | **Not run yet** |
 
-### Repeating the local developer test
+An intermediate shutdown of 0.3.0 logged an exception in avatar eye animation outside a join. It did not repeat.
 
-On the supported Windows game build, start the installed mod once to generate MelonLoader bindings and close the game. From the repository directory, set `$game` to the actual game folder and run the following command.
+### Repeating the developer check
+
+The check runs inside the supported game and never enters a world. Build it with the MelonLoader 0.7.5 folder from the installer package or a game installation:
 
 ```powershell
-dotnet build integration/LocalTransportCheck.csproj -c Release -p:GamePath="$game"
+dotnet build integration/LocalTransportCheck.csproj -c Release -p:LoaderPath="<GAME_DIR>\MelonLoader"
 ```
 
-With the game closed, temporarily place only `integration/bin/Release/net6.0/LocalTransportCheck.dll` in the game's Mods folder. Stay at the main menu until phases 0–5 finish in `MelonLoader/Latest.log`. Even phases are controls. Check the counts and any readback warnings. Close the game and move the fixture out of Mods before playing. Never include it in a player package.
+With the game closed, temporarily place only `integration/bin/Release/net6.0/LocalTransportCheck.dll` in the game's Mods folder, alone for the control and next to the mod for the comparison. Stay in the main menu until `MelonLoader/Latest.log` shows "Transport check complete." Check the counts and any readback warnings. Close the game and move the check out of Mods before playing. Never include it in a player package.
 
-### Decisive two-player test still needed
+`integration/TransportBench` repeats the measurements with a local build of Valve's library. Set `GNS_LIBRARY` to its path.
 
-1. Back up the world. Start with a separate copy and two Steam accounts on the same supported build. Avoid other networking mods. Record whether a fresh world works first.
-2. Compare the same late-game snapshot with no mod, host only and both PCs patched. Use fresh game sessions, the same join order and similar network conditions. Repeat each case three times. Record attempts that time out.
-3. On the copies, vary one factor at a time. Try an idle station, active custom drying, a pending new mix, then both. Repeat with the client joining an already loaded world and with both players in the lobby before world load.
-4. Compare host and client clocks. Record the first failure, last STAGE, TRANSPORT values, elapsed time, and whether the client saw completion. Host completion alone is insufficient. Check the dedicated log before restarting repeatedly.
-5. Check movement, inventories, employees, storage and station contents on both PCs. Disconnect once and reconnect. Count a pass only when both players agree on state and no duplicate or missing operations appear. Stop using the test copy on any mismatch.
+### Two players
 
-For reports, share only reviewed excerpts from the dedicated mod log. Keep original saves, raw logs, player identifiers and authentication data private.
+Only two PCs with two Steam accounts can show that a join works. Follow the [two-player checklist](Two-player-checklist.md).
+
+## Still unexplained
+
+- Why some players without racks, mixers or employees still stall.
+- Why sleeping, or waiting until 4 AM, helps some groups.
+- Why the same save sometimes works later without a change.
+- Why two Linux players could not connect while a mixed pair could.
+- Whether a specific action, such as opening a van, sends an oversized message.
+
+For reports, share only reviewed excerpts from the mod's own log. Keep saves, raw logs, player identifiers and authentication data private.

@@ -1,0 +1,56 @@
+name: Windows build
+
+# Builds and checks only. It has no secrets, cannot write to the repository and
+# does not publish a release. It cannot test the game or a real multiplayer join.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.428
+      - name: Build the mod
+        run: dotnet build src/MultiplayerFix.csproj -c Release -warnaserror
+      - name: Run the automated checks
+        run: |
+          dotnet build tests/Tests.csproj -c Release -warnaserror
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/Tests.csproj -c Release --no-build
+      - name: Package the installer
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          ./installer/build.ps1 -Cache "$PWD/build" -Destination "$PWD/build/ScheduleI-MultiplayerFix-Setup.exe"
+      - name: Build the developer transport check
+        run: |
+          Expand-Archive build/MelonLoader.x64.zip build/loader
+          dotnet build integration/LocalTransportCheck.csproj -c Release -warnaserror -p:LoaderPath="$PWD/build/loader/MelonLoader"
+      - name: Record checksums
+        run: |
+          New-Item -ItemType Directory build/out | Out-Null
+          Copy-Item build/ScheduleI-MultiplayerFix-Setup.exe, src/bin/Release/net6.0/ScheduleI.MultiplayerFix.dll, integration/bin/Release/net6.0/LocalTransportCheck.dll build/out
+          Get-ChildItem build/out | ForEach-Object { "$((Get-FileHash $_.FullName).Hash)  $($_.Length)  $($_.Name)" } | Tee-Object build/checksums.txt
+          Move-Item build/checksums.txt build/out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unverified-build
+          path: build/out
+          retention-days: 3
+          if-no-files-found: error

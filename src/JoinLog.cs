@@ -314,7 +314,7 @@ internal sealed class JoinLog : IDisposable
         ["DUPLICATE_AUTH"] = "Close the prior connection and use a new invite.",
         ["TIMEOUT"] = "Compare the last stages on both PCs.",
         ["HOST_LOST"] = "Compare CONNECTION_END and TIMEOUT on both PCs.",
-        ["BAD_PACKET"] = "Look for SEND_QUEUE on the other PC and compare game and mod versions."
+        ["BAD_PACKET"] = "Look for SEND_LOST or SEND_QUEUE on the other PC and compare game and mod versions."
     };
 
     private static (string, string) Signal(string code, string observed, string cause) =>

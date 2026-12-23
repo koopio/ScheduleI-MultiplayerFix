@@ -18,7 +18,18 @@ namespace ScheduleSetup
         const string MetadataSha = "E775C97DA277DA8EB1A90265478F3B65C9C3D6464AFF4F7255D45280A1D1181F";
         const string ProxySha = "1B15C0B7C76C1942F40BBE3A3D2CE20776BD1854330D25E2B00FCF60B9A78B21";
         const string CoreSha = "00B69A9CE7AA6A202A83A0336AAB1A82B38EFC4418762CF5EBEF734A8FEA765B";
-        const string Alpha1Sha = "CFF4B34622CBB4EF1B4BD54247F9D57215CBDEB586A5C5AECEBBDA1E91FC8878";
+        // SHA-256 of every mod DLL published or handed out before this one. Setup may replace or remove these.
+        // Add the DLL of each release before the next one. Otherwise players of that release cannot update.
+        static readonly HashSet<string> Published = new HashSet<string>
+        {
+            "44324AF413A803AB7B085BEE140CC147FF6B70ECA8169863765581FA787946FC", // v0.3.0-beta
+            "CFF4B34622CBB4EF1B4BD54247F9D57215CBDEB586A5C5AECEBBDA1E91FC8878", // first alpha
+            "2DA514A8CD9BB25AD0B727A89117BA9A2062406FBB391130C218D01DD7BB729A",
+            "B2E87610D7E458C2EE7E88A8D9323F63DE4423A83B56C3F6E88695B5F0735F88",
+            "465FD4BB375FAE1A28D5EF9C2CA7859951906BCAAC989CD59B0B6DCBDFEFCE1E",
+            "70F9EA6799AD093C91A1F150253BB79249F2F647AF9F12B64448E88B95E9E524",
+            "6F681C20A2FE337DEC8FD2B9CE36FC07206FF25FB4DC9A3C276DEE6691989EA4"
+        };
         const string Mod = @"Mods\ScheduleI.MultiplayerFix.dll";
         const string Proxy = "winhttp.dll";
         const string Sleeping = "winhttp.dll.multiplayerfix-disabled";
@@ -153,12 +164,7 @@ namespace ScheduleSetup
                 using (var mod = Resource("fix"))
                 {
                     var existing = Digest(Mod);
-                    if (existing != Hash(mod, false) && existing != Alpha1Sha &&
-                        existing != "2DA514A8CD9BB25AD0B727A89117BA9A2062406FBB391130C218D01DD7BB729A" &&
-                        existing != "B2E87610D7E458C2EE7E88A8D9323F63DE4423A83B56C3F6E88695B5F0735F88" &&
-                        existing != "465FD4BB375FAE1A28D5EF9C2CA7859951906BCAAC989CD59B0B6DCBDFEFCE1E" &&
-                        existing != "70F9EA6799AD093C91A1F150253BB79249F2F647AF9F12B64448E88B95E9E524" &&
-                        existing != "6F681C20A2FE337DEC8FD2B9CE36FC07206FF25FB4DC9A3C276DEE6691989EA4")
+                    if (existing != Hash(mod, false) && !Published.Contains(existing))
                         throw new IOException("Unrecognized mod DLL. Back it up and move it out of Mods before continuing.");
                 }
             }

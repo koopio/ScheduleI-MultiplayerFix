@@ -2,6 +2,10 @@
 
 **Beta 0.3.0 · Windows x64 · Steam 0.4.7f12 (IL2CPP)** · [Český návod](README.cs.md)
 
+## [Download the Windows installer (.exe, 54.2 MiB)](https://github.com/koopio/ScheduleI-MultiplayerFix/releases/download/v0.3.0-beta/ScheduleI-MultiplayerFix-Setup.exe)
+
+Run **ScheduleI-MultiplayerFix-Setup.exe** with the game closed. Setup includes the required loader and runtime. You can also find the installer under **Assets** on the [release page](https://github.com/koopio/ScheduleI-MultiplayerFix/releases/tag/v0.3.0-beta), along with its SHA-256 checksum. If GitHub shows a 404 for a private repository, sign in with an account that has access.
+
 This unofficial mod helps players join large Schedule I worlds. It gives Steam more room for bursts of data and changes when the host sends drying rack and mixing station updates. Each PC running the mod records its own loading progress.
 
 **Test status** · Three local Steam tests delivered all 16 messages with the larger queue. The original queue accepted 7, 8 and 8 messages. A complete join on a large save with two Steam accounts still needs testing. See the [investigation, sources and results](docs/Multiplayer-investigation.md).
@@ -12,7 +16,7 @@ The installer and mod check the game metadata for build 25796331. Other builds, 
 
 **Who needs the mod?** Start with the host for station ordering and outgoing data. Install the same version on both PCs for client loading screen recovery, extra time during replication and a log from each side. Disable other network fixes during testing.
 
-**Where is setup?** If you already have the installer, follow the steps below. The GitHub source archive contains code only. To create the installer from a checkout, see [Build from source](#build-from-source).
+**Downloaded a ZIP?** GitHub's **Code → Download ZIP** contains the source code. Use the installer link above to play, or [build from source](#build-from-source) for development.
 
 1. Close the game and run `ScheduleI-MultiplayerFix-Setup.exe`. The Windows installer includes [MelonLoader 0.7.5](https://github.com/LavaGang/MelonLoader/releases/tag/v0.7.5) and a private copy of [Microsoft .NET Runtime 6.0.36](https://dotnet.microsoft.com/en-us/download/dotnet/6.0) under the loader directory. Setup checks the embedded archive hashes. This package is unsigned.
 2. Check the detected folder. **Find in Steam** searches registered Steam libraries. You can also use **Choose folder**, **Choose .exe**, or drop the folder or `Schedule I.exe` onto the window.

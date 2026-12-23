@@ -2,6 +2,10 @@
 
 **Beta 0.3.0 · Windows x64 · Steam 0.4.7f12 (IL2CPP)** · [English README](README.md)
 
+## [Stáhnout instalátor pro Windows (.exe, 54,2 MiB)](https://github.com/koopio/ScheduleI-MultiplayerFix/releases/download/v0.3.0-beta/ScheduleI-MultiplayerFix-Setup.exe)
+
+Zavři hru a spusť **ScheduleI-MultiplayerFix-Setup.exe**. Obsahuje potřebný loader i běhové prostředí. Na [stránce vydání](https://github.com/koopio/ScheduleI-MultiplayerFix/releases/tag/v0.3.0-beta) najdeš kontrolní součet SHA-256 a v části **Assets** stejný soubor. Pokud GitHub u soukromého repozitáře ukazuje chybu 404, přihlas se účtem, který má k repozitáři přístup.
+
 Tenhle neoficiální mod pomáhá s připojováním do rozjetých světů. Zvětšuje frontu pro odesílání dat přes Steam a upravuje pořadí, ve kterém hostitel posílá informace o sušácích a míchačkách. Na každém počítači, kde je nainstalovaný, zaznamenává průběh načítání.
 
 Při třech místních testech přijala původní fronta 7, 8 a 8 zpráv ze 16. Po zvětšení došlo pokaždé všech 16 zpráv. Celé připojení dvou účtů Steamu do velkého světa zatím ověřené není. Podrobnosti najdeš v [anglické zprávě o testech a hlášeních hráčů](docs/Multiplayer-investigation.md).

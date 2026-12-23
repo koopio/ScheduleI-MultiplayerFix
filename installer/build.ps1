@@ -3,6 +3,11 @@ $ErrorActionPreference = 'Stop'
 $loader = Join-Path $Cache 'MelonLoader.x64.zip'
 $runtime = Join-Path $Cache 'runtime6.zip'
 $mod = Join-Path $PSScriptRoot '..\src\bin\Release\net6.0\ScheduleI.MultiplayerFix.dll'
+$binary = [System.IO.File]::ReadAllBytes($mod)
+if ([Text.Encoding]::ASCII.GetString($binary).Contains('RSDS') -or
+    [Text.Encoding]::ASCII.GetString($binary) -match '(?i)[a-z]:[\\/]Users[\\/]') {
+    throw 'Build metadata may expose local paths. Rebuild the mod in Release mode before packaging.'
+}
 if (!(Test-Path $loader)) {
     Invoke-WebRequest 'https://github.com/LavaGang/MelonLoader/releases/download/v0.7.5/MelonLoader.x64.zip' -OutFile $loader
 }

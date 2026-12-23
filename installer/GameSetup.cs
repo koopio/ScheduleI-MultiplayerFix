@@ -154,6 +154,7 @@ namespace ScheduleSetup
                 {
                     var existing = Digest(Mod);
                     if (existing != Hash(mod, false) && existing != Alpha1Sha &&
+                        existing != "2DA514A8CD9BB25AD0B727A89117BA9A2062406FBB391130C218D01DD7BB729A" &&
                         existing != "B2E87610D7E458C2EE7E88A8D9323F63DE4423A83B56C3F6E88695B5F0735F88" &&
                         existing != "465FD4BB375FAE1A28D5EF9C2CA7859951906BCAAC989CD59B0B6DCBDFEFCE1E" &&
                         existing != "70F9EA6799AD093C91A1F150253BB79249F2F647AF9F12B64448E88B95E9E524" &&

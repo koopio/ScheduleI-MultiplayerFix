@@ -34,10 +34,10 @@ jobs:
           dotnet build tests/Tests.csproj -c Release -warnaserror
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --project tests/Tests.csproj -c Release --no-build
-      - name: Package the installer
+      - name: Check and package the installer
         run: |
           New-Item -ItemType Directory -Force build | Out-Null
-          ./installer/build.ps1 -Cache "$PWD/build" -Destination "$PWD/build/ScheduleI-MultiplayerFix-Setup.exe"
+          ./installer/build.ps1 -Cache "$PWD/build" -Destination "$PWD/build/ScheduleI-MultiplayerFix-Setup.exe" -Checks -ChecksFolder "$env:RUNNER_TEMP/checks"
       - name: Build the developer transport check
         run: |
           Expand-Archive build/MelonLoader.x64.zip build/loader

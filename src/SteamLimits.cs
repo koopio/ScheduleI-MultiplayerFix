@@ -28,19 +28,20 @@ internal static class SteamLimits
 
     // Steam sends callbacks to multiple listeners. Use only a handle owned by
     // the game's client socket or by the matching server listen socket.
-    internal static void Changed(object owner, object update, bool server, bool queue, bool timeout,
+    // Returns that handle when the connection opened or ended, otherwise 0.
+    internal static uint Changed(object owner, object update, bool server, bool queue, bool timeout,
         Action<string, string> log)
     {
         var info = Property(update, "m_info");
         var handle = Id(Property(update, "m_hConn"), "m_HSteamNetConnection");
-        if (handle == 0) return;
+        if (handle == 0) return 0;
         var socket = Property(owner, "_socket");
         if (server)
         {
             uint listener = Id(Property(info, "m_hListenSocket"), "m_HSteamListenSocket");
-            if (listener == 0 || listener != Id(socket, "m_HSteamListenSocket")) return;
+            if (listener == 0 || listener != Id(socket, "m_HSteamListenSocket")) return 0;
         }
-        else if (handle != Id(socket, "m_HSteamNetConnection")) return;
+        else if (handle != Id(socket, "m_HSteamNetConnection")) return 0;
 
         string role = server ? "Host" : "Client";
         switch (Property(info, "m_eState").ToString())
@@ -48,13 +49,14 @@ internal static class SteamLimits
             case "k_ESteamNetworkingConnectionState_Connected":
                 log("TRANSPORT", role + " Steam connection established.");
                 Apply(handle, queue, timeout, log);
-                break;
+                return handle;
             case "k_ESteamNetworkingConnectionState_ClosedByPeer":
             case "k_ESteamNetworkingConnectionState_ProblemDetectedLocally":
                 int reason = (int)Property(info, "m_eEndReason");
                 log("CONNECTION_END", $"{role} Steam end reason {reason}. {EndHint(reason)}");
-                break;
+                return handle;
         }
+        return 0;
     }
 
     internal static void Apply(uint handle, bool queue, bool timeout, Action<string,string> log)
@@ -96,6 +98,9 @@ internal static class SteamLimits
             }
             if (queue) Raise("SendBufferSize", QueueBytes);
             if (timeout) Raise("TimeoutConnected", ConnectedMs);
+            // Read only. The rate decides how long a large world takes to send.
+            log("TRANSPORT", $"Send queue {Read(Config(0, "SendBufferSize"))} bytes, rate limits " +
+                $"{Read(Config(0, "SendRateMin"))} to {Read(Config(0, "SendRateMax"))} bytes per second.");
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }

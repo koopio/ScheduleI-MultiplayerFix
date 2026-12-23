@@ -184,13 +184,14 @@ Check(SteamLimits.Target(524288, SteamLimits.QueueBytes) == 2097152 &&
 Check(SteamLimits.Target(35000, 30000) == 35000 && SteamLimits.Target(-1, 1000) == -1 &&
       SteamLimits.Target(0, 1000) == 0, "Preserve larger, unknown and disabled Steam settings");
 var notices = new List<string>();
+var changed = new List<uint>();
 void State(uint owner, uint remote, uint listener, bool server, string state = "Connected", int reason = 0)
 {
     var info = new { m_hListenSocket = new Handle(listener),
         m_eState = "k_ESteamNetworkingConnectionState_" + state, m_eEndReason = reason };
-    SteamLimits.Changed(new { _socket = new Handle(owner) },
+    changed.Add(SteamLimits.Changed(new { _socket = new Handle(owner) },
         new { m_info = info, m_hConn = new Handle(remote) }, server, false, false,
-        (code, message) => notices.Add(code + " " + message));
+        (code, message) => notices.Add(code + " " + message)));
 }
 State(10, 0, 10, true);
 State(10, 11, 12, true);
@@ -206,6 +207,8 @@ State(11, 11, 0, false, "ProblemDetectedLocally", 5003);
 State(10, 11, 10, true, "ClosedByPeer", 4001);
 Check(notices.Count == 4 && notices[2].Contains("5003") && notices[3].Contains("4001") &&
       !SteamLimits.EndHint(123).Contains("timed out"), "Report actual end code without guessing unknown causes");
+Check(changed.SequenceEqual(new uint[] { 0, 0, 0, 0, 0, 11, 11, 11, 11 }),
+      "Held messages are forgotten only when an owned connection opens or ends");
 var gate = new ScreenGate();
 for (int bits = 0; bits < 128; bits++)
 {

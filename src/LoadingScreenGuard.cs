@@ -105,7 +105,7 @@ public sealed partial class Mod
             ResetScreenCheck();
             closeScreen!.Invoke(view, null);
             report?.Note("SCREEN", "Requested normal loading screen close after 5s of confirmed world and player readiness.");
-            report?.End(Local, "World and player readiness confirmed.");
+            report?.End(Local, "World and player readiness confirmed.", JoinLog.Outcome.Completed);
         }
         catch
         {

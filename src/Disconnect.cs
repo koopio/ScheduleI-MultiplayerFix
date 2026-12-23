@@ -67,7 +67,7 @@ public sealed partial class Mod
             {
                 // FishNet can reuse a connection object after a disconnect.
                 Stations.Discard(Pointer(__0));
-                if (Peers.Remove(Pointer(__0), out var old)) report?.End(old.Label, "Connection replaced.");
+                if (Peers.Remove(Pointer(__0), out var old)) report?.End(old.Label, "Connection replaced.", JoinLog.Outcome.NotCompleted);
                 WriteInfo("Remote connection opened. Waiting for authentication.");
                 return;
             }
@@ -76,7 +76,7 @@ public sealed partial class Mod
             Stations.Discard(key);
             if (Peers.Remove(key, out var peer))
             {
-                report?.End(peer.Label, "Disconnected before replication completed. Compare the other PC's log.");
+                report?.End(peer.Label, "Disconnected before replication completed. Compare the other PC's log.", JoinLog.Outcome.NotCompleted);
                 Warn($"Server: disconnected during {peer.Stage} after {Now - peer.Start:F1}s.");
             }
             else WriteInfo("Remote connection closed outside tracked replication.");

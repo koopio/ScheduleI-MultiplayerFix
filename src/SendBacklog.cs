@@ -29,12 +29,16 @@ internal sealed class SendBacklog
     // twice that long, the peer is connected but has stopped reading.
     internal const double StallSeconds = 60;
 
+    // Give Steam's queue time to drain between offers. Refilling it on every frame would leave no room
+    // for unreliable updates. At 256 KiB/s this frees about 25 KiB while seconds of data remain queued.
+    internal const double RetrySeconds = 0.1;
+
     private readonly record struct Message(byte[] Data, int Flags, double Added);
     private sealed class Peer
     {
         internal readonly Queue<Message> Queue = new();
         internal readonly uint Connection;
-        internal double Progress, LongestWait;
+        internal double Progress, LongestWait, RetryAt;
         internal int Bytes, PeakBytes, Released, Refused;
         internal Peer(uint connection, double now) => (Connection, Progress) = (connection, now);
     }
@@ -104,6 +108,7 @@ internal sealed class SendBacklog
     {
         // If the clock moved back, restart the wait instead of extending it by the size of the jump.
         peer.Progress = Math.Min(peer.Progress, now);
+        if (now < peer.RetryAt && peer.RetryAt - now <= RetrySeconds) return;
         // Messages added by the callback wait for the next pump, which keeps this loop finite.
         for (int left = peer.Queue.Count; left > 0 && Current(peer); left--)
         {
@@ -131,6 +136,7 @@ internal sealed class SendBacklog
                     if (peer.Queue.Count == 0) End(peer, BacklogEvent.Drained);
                     break;
                 case SendOutcome.Full:
+                    peer.RetryAt = now + RetrySeconds;
                     if (now - peer.Progress >= StallSeconds) End(peer, BacklogEvent.Stalled);
                     return;
                 default:

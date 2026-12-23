@@ -128,16 +128,27 @@ internal static class BacklogChecks
         var wire = new Wire { Script = (_, _) => SendOutcome.Full };
         wire.Hold(A, 1, 100);
         wire.Hold(A, 2, 100);
-        wire.Pump(100 + stall - 0.01);
+        wire.Pump(100 + stall - 0.2);
         check(wire.Backlog.Count == 2, "Backlog waits until the stall limit");
         int room = 1;
         wire.Script = (_, _) => room-- > 0 ? SendOutcome.Accepted : SendOutcome.Full;
         wire.Pump(100 + stall);
-        wire.Pump(100 + 2 * stall - 0.01);
+        wire.Pump(100 + 2 * stall - 0.2);
         check(wire.Backlog.Count == 1, "Any progress restarts the stall limit");
         wire.Pump(100 + 2 * stall);
         check(wire.Empty && !wire.Backlog.Pending(A) && wire.Saw(BacklogEvent.Started, BacklogEvent.Stalled) &&
             wire.Reports[1].Released == 1 && wire.Reports[1].Lost == 1, "Stalled backlog is given up and reported as loss");
+
+        wire = new Wire { Script = (peer, _) => peer == A ? SendOutcome.Full : SendOutcome.Accepted };
+        wire.Hold(A, 1, 10);
+        wire.Pump(10);
+        wire.Hold(A, 2, 10);
+        wire.Hold(B, 3, 10);
+        wire.Pump(10 + SendBacklog.RetrySeconds / 2);
+        check(wire.Attempts == 2 && wire.Ids(B).SequenceEqual(new[] { 3 }), "A refusal pauses only that connection");
+        wire.Script = (_, _) => SendOutcome.Accepted;
+        wire.Pump(10 + SendBacklog.RetrySeconds);
+        check(wire.Ids(A).SequenceEqual(new[] { 1, 2 }) && wire.Empty, "The pause after a refusal is short and keeps order");
 
         wire = new Wire();
         wire.Hold(A, 1, 0);
@@ -148,7 +159,7 @@ internal static class BacklogChecks
         wire.Hold(A, 1, 5_000);
         wire.Pump(5_001);
         wire.Pump(10);
-        wire.Pump(10 + stall - 0.01);
+        wire.Pump(10 + stall - 0.2);
         bool waiting = wire.Backlog.Count == 1;
         wire.Pump(10 + stall);
         check(waiting && wire.Empty, "Clock moving back restarts the stall limit once");
@@ -183,7 +194,7 @@ internal static class BacklogChecks
         wire.Backlog.Discard(B);
         check(wire.Empty && wire.Hold(A, 2, 500), "Discarded handle can be reused");
         wire.Script = (_, _) => SendOutcome.Full;
-        wire.Pump(500 + SendBacklog.StallSeconds - 0.01);
+        wire.Pump(500 + SendBacklog.StallSeconds - 0.2);
         wire.Script = (_, _) => SendOutcome.Accepted;
         wire.Pump(501 + SendBacklog.StallSeconds);
         check(wire.Ids(A).SequenceEqual(new[] { 2 }) && wire.Saw(BacklogEvent.Started, BacklogEvent.Closed,

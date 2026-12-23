@@ -3,7 +3,7 @@ using System.Reflection;
 using HarmonyLib;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(MultiplayerFix.Mod), "Schedule I Multiplayer Fix", "0.3.0", "koopio")]
+[assembly: MelonInfo(typeof(MultiplayerFix.Mod), "Schedule I Multiplayer Fix", MultiplayerFix.JoinLog.Version, "koopio")]
 [assembly: MelonGame("TVGS", "Schedule I")]
 
 namespace MultiplayerFix;
@@ -62,7 +62,8 @@ public sealed partial class Mod : MelonMod
         bool overlay = config.CreateEntry("CloseStaleLoadingScreen", true).Value;
         queueBudget = config.CreateEntry("IncreaseSteamQueue", true).Value;
         transportTimeout = config.CreateEntry("ExtendSteamTimeout", true).Value;
-        report?.Note("CONFIG", $"Mixers={mixers}, loading screen={overlay}, Steam queue={queueBudget}, Steam timeout={transportTimeout}.");
+        bool guard = config.CreateEntry("HoldRefusedMessages", true).Value;
+        report?.Note("CONFIG", $"Mixers={mixers}, loading screen={overlay}, Steam queue={queueBudget}, Steam timeout={transportTimeout}, hold refused messages={guard}.");
         report?.Note("BUILD", $"0.4.7f12 IL2CPP verified. Message limit={mtu}, grace={grace}, racks={racks}, session cleanup={cleanup}.");
 
         // Game interop assemblies are generated on the user's first MelonLoader launch.
@@ -75,6 +76,7 @@ public sealed partial class Mod : MelonMod
         Hook("FishySteamworks.Server.ServerSocket", "OnRemoteConnectionState", 1, nameof(HostTransport), prefix: true);
         Hook("FishySteamworks.Client.ClientSocket", "OnLocalConnectionState", 1, nameof(ClientTransport), prefix: true);
         Hook(load, "LoadAsClient", 1, nameof(Joining), prefix: true);
+        if (guard) EnableSendGuard();
         if (mtu) Hook("FishySteamworks.FishySteamworks", "GetMTU", 1, nameof(Mtu), typeof(int));
         bool start = Hook(queue, "OnStartClient", 0, nameof(StartClient));
         bool progress = Hook(queue, "RpcLogic___SetReplicationTask_2971853958", 2, nameof(TaskChanged),
@@ -95,7 +97,7 @@ public sealed partial class Mod : MelonMod
         if (overlay && done && reset) EnableScreenGuard();
         if (indicator) Hook("ScheduleOne.UI.MainMenu.MainMenuController", "Start", 0, nameof(MenuReady));
         if (report == null) partialSetup = true;
-        customSetup = !(mtu && grace && racks && cleanup && mixers && overlay && queueBudget && transportTimeout);
+        customSetup = !(mtu && grace && racks && cleanup && mixers && overlay && queueBudget && transportTimeout && guard);
         WriteInfo("Initialization complete. Check for skipped hooks above.");
     }
 
@@ -112,8 +114,10 @@ public sealed partial class Mod : MelonMod
     {
         try
         {
-            SteamLimits.Changed(socket, update, server, queueBudget, transportTimeout,
+            uint connection = SteamLimits.Changed(socket, update, server, queueBudget && !HoldingSends, transportTimeout,
                 (code, message) => report?.Note(code, message));
+            // Steam can reuse a handle. Nothing held for an earlier peer may reach the next one.
+            if (connection != 0) ForgetSends(connection);
         }
         catch (Exception ex)
         {
@@ -126,7 +130,7 @@ public sealed partial class Mod : MelonMod
         Client.Finish();
         BeginScreenCheck(__instance);
         menuVisible = false;
-        report?.End(Local, "New join attempt.");
+        report?.End(Local, "New join attempt.", JoinLog.Outcome.NotCompleted);
         report?.Stage(Local, "Joining");
     }
 
@@ -199,7 +203,7 @@ public sealed partial class Mod : MelonMod
     private static void ReplicationDone()
     {
         Client.Finish();
-        report?.End(Local, "Received replication completion. World readiness is separate.");
+        report?.End(Local, "Received replication completion. World readiness is separate.", JoinLog.Outcome.Received);
         MarkReplicationDone();
     }
 
@@ -217,7 +221,7 @@ public sealed partial class Mod : MelonMod
     {
         if (!__0) return;
         Client.Finish();
-        report?.End(Local, "World loaded.");
+        report?.End(Local, "World loaded.", JoinLog.Outcome.Completed);
         WorldReady();
         WriteInfo("World loaded.");
     }
@@ -247,11 +251,13 @@ public sealed partial class Mod : MelonMod
     {
         try
         {
+            // The host's own player is not a remote join.
+            if (Flag(__0, "IsLocalClient")) return;
             var key = Pointer(__0);
             if (Peers.Remove(key, out var old))
             {
                 Stations.Discard(key);
-                report?.End(old.Label, "New replication attempt.");
+                report?.End(old.Label, "New replication attempt.", JoinLog.Outcome.NotCompleted);
             }
             var peer = Peers[key] = new Peer(Now);
             report?.Stage(peer.Label, "Starting");
@@ -283,7 +289,7 @@ public sealed partial class Mod : MelonMod
             Stations.Pump(Now, Warn, key);
             if (Peers.Remove(key, out var peer))
             {
-                report?.End(peer.Label, $"Host sending completion after {Now - peer.Start:F1}s. Client receipt unknown.");
+                report?.End(peer.Label, $"Host sending completion after {Now - peer.Start:F1}s. Client receipt unknown.", JoinLog.Outcome.Sent);
                 MelonLogger.Msg($"Server: sending completion after {Now - peer.Start:F1}s.");
             }
         }
@@ -438,6 +444,7 @@ public sealed partial class Mod : MelonMod
     public override void OnUpdate()
     {
         CheckScreen();
+        OfferSends();
         if ((Stations.Count == 0 && Peers.Count == 0) || Now < nextCheck) return;
         nextCheck = Now + 0.05;
         foreach (var peer in Peers.Values)

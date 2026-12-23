@@ -16,6 +16,7 @@ internal static class LogChecks
         Files(check);
         Privacy(check);
         Concurrency(check);
+        HeldRefusals(check);
     }
 
     private sealed class Session : IDisposable
@@ -569,5 +570,28 @@ internal static class LogChecks
         s.Log.Note("TEST", "late entry");
         check(late.Join(TimeSpan.FromSeconds(60)) && failures.Count == 0 && s.Text.TrimEnd().EndsWith("Mod stopped."),
             "Nothing is written after the log is closed");
+    }
+
+    private static void HeldRefusals(Action<bool, string> check)
+    {
+        using var held = new Session();
+        held.Log.HoldsRefusals = true;
+        held.Log.Stage("Local", "Joining");
+        held.Game("Send issue: k_EResultLimitExceeded\n");
+        held.Log.Tick();
+        check(held.Count("SEND_BUSY") == 1 && held.Count("SEND_QUEUE") == 0, "Held messages are not reported as lost");
+        held.Log.End("Local", "Synthetic end.", JoinLog.Outcome.Completed);
+        check(held.Summary.Contains("No known problem was recorded."), "A busy queue alone is not the first problem");
+
+        using var lost = new Session();
+        lost.Log.HoldsRefusals = true;
+        lost.Log.Stage("Local", "Joining");
+        Time[0] = 7;
+        lost.Log.Note("SEND_LOST", "Synthetic loss.");
+        lost.Game("Connection to server was lost.\n");
+        Time[0] = 9;
+        lost.Log.End("Local", "Synthetic end.", JoinLog.Outcome.NotCompleted);
+        check(lost.Summary.Contains("First problem: SEND_LOST at 7.0 s") && lost.Summary.Contains("CONNECTION_LOST"),
+            "Lost data stays ahead of the disconnect it causes");
     }
 }

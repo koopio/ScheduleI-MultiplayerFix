@@ -29,6 +29,9 @@ internal sealed class JoinLog : IDisposable
     private readonly string file;
     private readonly FileStream owner;
     private readonly Timer? timer;
+    // Set once the mod keeps refused reliable messages. The transport then logs only refusals of
+    // unreliable updates, which are not a loss. Real losses arrive as SEND_LOST.
+    internal volatile bool HoldsRefusals;
     private bool closed, capped;
     private int localAttempts, lost;
 
@@ -300,6 +303,7 @@ internal sealed class JoinLog : IDisposable
     private static readonly Dictionary<string, string> NextSteps = new()
     {
         ["SEND_QUEUE"] = "Check SendBufferSize in TRANSPORT on this PC and retry with a fresh invite.",
+        ["SEND_LOST"] = "The receiving player should leave and join again with a fresh invite.",
         ["SEND_REJECTED"] = "Check CONNECTION_END and LIMIT on this PC.",
         ["MESSAGE_SIZE"] = "Check the LIMIT line on the sending PC.",
         ["CONNECTION_REJECTED"] = "Check the number of players and use a fresh invite.",
@@ -320,6 +324,8 @@ internal sealed class JoinLog : IDisposable
     private static readonly (string, string)
         QueueFull = Signal("SEND_QUEUE", "Steam refused a send because its queue was full. The transport does not send that data again.",
             "more data was waiting than the connection could deliver."),
+        QueueBusy = ("SEND_BUSY", "Observed: Steam's queue was full, so some short-lived updates such as movement were skipped. " +
+            "The mod holds required data separately. See SEND_WAIT and SEND_DONE."),
         InvalidSend = Signal("SEND_REJECTED", "Steam rejected a send with InvalidParam.",
             "the connection was already gone or a single message was too large."),
         OtherSend = Signal("SEND_REJECTED", "Steam rejected a send for a reason other than a full queue.", Unknown),
@@ -624,6 +630,7 @@ internal sealed class JoinLog : IDisposable
     private void ReadLine(string line)
     {
         var match = Classify(line);
+        if (HoldsRefusals && match?.Code == QueueFull.Item1) match = QueueBusy;
         string? area = null;
         if (traceLines > 0)
         {

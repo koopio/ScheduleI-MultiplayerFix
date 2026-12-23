@@ -3,7 +3,7 @@ using System.Reflection;
 using HarmonyLib;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(MultiplayerFix.Mod), "Schedule I Multiplayer Fix", "0.2.2", "koopio")]
+[assembly: MelonInfo(typeof(MultiplayerFix.Mod), "Schedule I Multiplayer Fix", "0.3.0", "koopio")]
 [assembly: MelonGame("TVGS", "Schedule I")]
 
 namespace MultiplayerFix;
@@ -13,14 +13,15 @@ public sealed partial class Mod : MelonMod
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private static double Now => Clock.Elapsed.TotalSeconds;
     private static readonly JoinPolicy Client = new();
-    private static readonly PendingRacks Racks = new();
+    private static readonly PendingStations Stations = new();
     private static JoinLog? report;
     private static int sequence;
     private static bool timedOut;
     private const string Local = "Local";
     private static object? products;
-    private static MethodInfo? hasSent, rackWriter;
-    private static bool graceLogged, mtuLogged, rackLogged;
+    private static MethodInfo? hasSent, rackWriter, mixWriter;
+    private static bool graceLogged, mtuLogged, rackLogged, mixerLogged;
+    private static bool queueBudget, transportTimeout;
     [ThreadStatic] private static bool releasing;
     private static double nextCheck;
     private const BindingFlags Methods = BindingFlags.Public | BindingFlags.NonPublic |
@@ -57,6 +58,11 @@ public sealed partial class Mod : MelonMod
         bool racks = config.CreateEntry("ExperimentalRackOrder", true).Value;
         bool cleanup = config.CreateEntry("CloseStaleSessions", true).Value;
         bool indicator = config.CreateEntry("ShowMenuStatus", true).Value;
+        bool mixers = config.CreateEntry("OrderMixingStations", true).Value;
+        bool overlay = config.CreateEntry("CloseStaleLoadingScreen", true).Value;
+        queueBudget = config.CreateEntry("IncreaseSteamQueue", true).Value;
+        transportTimeout = config.CreateEntry("ExtendSteamTimeout", true).Value;
+        report?.Note("CONFIG", $"Mixers={mixers}, loading screen={overlay}, Steam queue={queueBudget}, Steam timeout={transportTimeout}.");
         report?.Note("BUILD", $"0.4.7f12 IL2CPP verified. Message limit={mtu}, grace={grace}, racks={racks}, session cleanup={cleanup}.");
 
         // Game interop assemblies are generated on the user's first MelonLoader launch.
@@ -66,6 +72,8 @@ public sealed partial class Mod : MelonMod
         }
         const string queue = "ScheduleOne.Networking.ReplicationQueue";
         const string load = "ScheduleOne.Persistence.LoadManager";
+        Hook("FishySteamworks.Server.ServerSocket", "OnRemoteConnectionState", 1, nameof(HostTransport), prefix: true);
+        Hook("FishySteamworks.Client.ClientSocket", "OnLocalConnectionState", 1, nameof(ClientTransport), prefix: true);
         Hook(load, "LoadAsClient", 1, nameof(Joining), prefix: true);
         if (mtu) Hook("FishySteamworks.FishySteamworks", "GetMTU", 1, nameof(Mtu), typeof(int));
         bool start = Hook(queue, "OnStartClient", 0, nameof(StartClient));
@@ -83,10 +91,11 @@ public sealed partial class Mod : MelonMod
         Hook(queue, "SetReplicationTask", 2, nameof(PeerTask), second: typeof(string));
         bool finishing = Hook(queue, "SetReplicationDone", 1, nameof(PeerFinishing), prefix: true);
         bool disconnected = EnableDisconnect(cleanup && reset);
-        if (racks && reset && finishing && disconnected) EnableRackOrder();
+        if ((racks || mixers) && reset && finishing && disconnected) EnableStationOrder(racks, mixers);
+        if (overlay && done && reset) EnableScreenGuard();
         if (indicator) Hook("ScheduleOne.UI.MainMenu.MainMenuController", "Start", 0, nameof(MenuReady));
         if (report == null) partialSetup = true;
-        customSetup = !(mtu && grace && racks && cleanup);
+        customSetup = !(mtu && grace && racks && cleanup && mixers && overlay && queueBudget && transportTimeout);
         WriteInfo("Initialization complete. Check for skipped hooks above.");
     }
 
@@ -96,8 +105,26 @@ public sealed partial class Mod : MelonMod
         report = null;
     }
 
-    private static void Joining()
+    private static void HostTransport(object __instance, object __0) => Transport(__instance, __0, true);
+    private static void ClientTransport(object __instance, object __0) => Transport(__instance, __0, false);
+
+    private static void Transport(object socket, object update, bool server)
     {
+        try
+        {
+            SteamLimits.Changed(socket, update, server, queueBudget, transportTimeout,
+                (code, message) => report?.Note(code, message));
+        }
+        catch (Exception ex)
+        {
+            Warn($"Steam transport update unavailable ({ex.GetBaseException().GetType().Name}). Keeping game defaults.");
+        }
+    }
+
+    private static void Joining(object __instance)
+    {
+        Client.Finish();
+        BeginScreenCheck(__instance);
         menuVisible = false;
         report?.End(Local, "New join attempt.");
         report?.Stage(Local, "Joining");
@@ -173,6 +200,7 @@ public sealed partial class Mod : MelonMod
     {
         Client.Finish();
         report?.End(Local, "Received replication completion. World readiness is separate.");
+        MarkReplicationDone();
     }
 
     private static void LoadChanged(object __0)
@@ -190,6 +218,7 @@ public sealed partial class Mod : MelonMod
         if (!__0) return;
         Client.Finish();
         report?.End(Local, "World loaded.");
+        WorldReady();
         WriteInfo("World loaded.");
     }
 
@@ -219,7 +248,11 @@ public sealed partial class Mod : MelonMod
         try
         {
             var key = Pointer(__0);
-            if (Peers.Remove(key, out var old)) report?.End(old.Label, "New replication attempt.");
+            if (Peers.Remove(key, out var old))
+            {
+                Stations.Discard(key);
+                report?.End(old.Label, "New replication attempt.");
+            }
             var peer = Peers[key] = new Peer(Now);
             report?.Stage(peer.Label, "Starting");
         }
@@ -247,7 +280,7 @@ public sealed partial class Mod : MelonMod
         try
         {
             var key = Pointer(__0);
-            Racks.Pump(Now, Warn, key);
+            Stations.Pump(Now, Warn, key);
             if (Peers.Remove(key, out var peer))
             {
                 report?.End(peer.Label, $"Host sending completion after {Now - peer.Start:F1}s. Client receipt unknown.");
@@ -264,13 +297,15 @@ public sealed partial class Mod : MelonMod
         products = null;
         Peers.Clear();
         closing = null;
-        Racks.Clear();
+        Stations.Clear();
         rackLogged = false;
+        mixerLogged = false;
+        ResetScreenCheck();
     }
 
     private static void Warn(string message)
     {
-        if (message.StartsWith("Skipped", StringComparison.Ordinal) || message.StartsWith("Rack ordering unavailable", StringComparison.Ordinal))
+        if (message.StartsWith("Skipped", StringComparison.Ordinal))
             partialSetup = true;
         report?.Note("WARN", message);
         MelonLogger.Warning(message);
@@ -282,23 +317,43 @@ public sealed partial class Mod : MelonMod
         MelonLogger.Msg(message);
     }
 
-    // Optional host-only ordering guard, exclusively for targeted initial rack RPCs.
-    private void EnableRackOrder()
+    // Both initial station operations can depend on definitions still in flight.
+    // Broadcast operations and changes to game state are left to the game.
+    private void EnableStationOrder(bool racks, bool mixers)
     {
         const string product = "ScheduleOne.Product.ProductManager";
         const string rack = "ScheduleOne.ObjectScripts.DryingRack";
+        const string mixer = "ScheduleOne.ObjectScripts.MixingStation";
         const string writer = "RpcWriter___Target_PleaseReceiveOp_1575047616";
+        const string mix = "RpcWriter___Target_SetMixOperation_1073078804";
         try
         {
             hasSent = Resolve(product, "HasSentProductDataToConnection", 1);
-            rackWriter = Resolve(rack, writer, 2);
-            if (hasSent.ReturnType != typeof(bool) ||
-                hasSent.GetParameters()[0].ParameterType != rackWriter.GetParameters()[0].ParameterType)
-                throw new InvalidOperationException();
-            if (Hook(product, "OnStartServer", 0, nameof(CaptureProducts)))
-                Hook(rack, writer, 2, nameof(BeforeRack), prefix: true);
+            if (hasSent.ReturnType != typeof(bool)) throw new InvalidOperationException();
+            if (!Hook(product, "OnStartServer", 0, nameof(CaptureProducts))) return;
+            Hook(product, "OnSpawnServer", 1, nameof(CaptureProducts), prefix: true);
         }
-        catch { Warn("Rack ordering unavailable for this build."); }
+        catch { Warn("Skipped station ordering: product manager unavailable."); return; }
+        var connection = hasSent.GetParameters()[0].ParameterType;
+        if (racks)
+        {
+            try
+            {
+                rackWriter = Resolve(rack, writer, 2);
+                Hook(rack, writer, 2, nameof(BeforeRack), first: connection, prefix: true);
+            }
+            catch { Warn("Skipped rack ordering for this build."); }
+        }
+        if (mixers)
+        {
+            try
+            {
+                mixWriter = Resolve(mixer, mix, 3);
+                if (mixWriter.GetParameters()[2].ParameterType != typeof(int)) throw new MissingMethodException();
+                Hook(mixer, mix, 3, nameof(BeforeMixer), first: connection, prefix: true);
+            }
+            catch { Warn("Skipped mixing station ordering for this build."); }
+        }
     }
 
     private static void CaptureProducts(object __instance) => products = __instance;
@@ -309,46 +364,81 @@ public sealed partial class Mod : MelonMod
     private static bool Flag(object value, string name) =>
         (bool)value.GetType().GetProperty(name)!.GetValue(value)!;
 
-    private static bool BeforeRack(object __instance, object __0, object __1)
+    private static bool BeforeRack(object __instance, object __0, object __1) =>
+        BeforeStation(__instance, __0, __1, null);
+
+    private static bool BeforeMixer(object __instance, object __0, object __1, int __2) =>
+        BeforeStation(__instance, __0, __1, __2);
+
+    private static bool BeforeStation(object station, object connection, object operation, int? mixTime)
     {
         var manager = products;
-        if (releasing || manager == null || __0 == null || __1 == null) return true;
+        if (releasing || manager == null || connection == null || operation == null) return true;
+        bool held = false;
         try
         {
-            if (Flag(__0, "IsLocalClient")) return true;
-            var peer = Pointer(__0);
-            int clientId = (int)__0.GetType().GetProperty("ClientId")!.GetValue(__0)!;
+            if (Flag(connection, "IsLocalClient")) return true;
+            var peer = Pointer(connection);
+            int clientId = (int)connection.GetType().GetProperty("ClientId")!.GetValue(connection)!;
             if (clientId < 0) return true;
-            if (Racks.Count >= PendingRacks.Limit)
+            bool mixer = mixTime.HasValue;
+            bool SameOperation()
             {
-                Warn("Rack queue full. Flushing older operations for this peer first.");
-                Racks.Pump(Now, Warn, peer);
+                if (mixer)
+                {
+                    var current = station.GetType().GetProperty("CurrentMixOperation")!.GetValue(station);
+                    return current != null && Pointer(current) == Pointer(operation);
+                }
+                var operations = station.GetType().GetProperty("DryingOperations")!.GetValue(station)!;
+                return (bool)operations.GetType().GetMethod("Contains")!.Invoke(operations, new[] { operation })!;
             }
-            var entry = new PendingRacks.Entry(
-                () => ReferenceEquals(manager, products) && Pointer(__0) == peer &&
-                    (int)__0.GetType().GetProperty("ClientId")!.GetValue(__0)! == clientId &&
-                    Flag(__0, "IsActive") && Flag(__instance, "IsSpawned"),
-                () => (bool)hasSent!.Invoke(manager, new[] { __0 })!,
+            if (!SameOperation()) return true;
+            if (Stations.Count >= PendingStations.Limit)
+            {
+                Warn("Station queue full. Flushing older operations for this peer first.");
+                Stations.Pump(Now, Warn, peer);
+            }
+            var entry = new PendingStations.Entry(
+                () => Pointer(manager) == (products == null ? IntPtr.Zero : Pointer(products)) &&
+                    Pointer(connection) == peer &&
+                    (int)connection.GetType().GetProperty("ClientId")!.GetValue(connection)! == clientId &&
+                    Flag(connection, "IsActive") && Flag(station, "IsSpawned") && SameOperation(),
+                () => (bool)hasSent!.Invoke(manager, new[] { connection })!,
                 () =>
                 {
                     releasing = true;
-                    try { rackWriter!.Invoke(__instance, new[] { __0, __1 }); }
+                    try
+                    {
+                        if (mixer) mixWriter!.Invoke(station, new object[] { connection, operation, mixTime!.Value });
+                        else rackWriter!.Invoke(station, new[] { connection, operation });
+                    }
                     finally { releasing = false; }
                 }, Now);
-            if (!Racks.Hold(peer, entry)) return true;
-            if (!rackLogged)
+            held = Stations.Hold(peer, entry);
+            if (!held) return true;
+            if (mixer && !mixerLogged)
+            {
+                mixerLogged = true;
+                WriteInfo("Deferring targeted mixer data until product definitions are sent.");
+            }
+            if (!mixer && !rackLogged)
             {
                 rackLogged = true;
                 WriteInfo("Deferring targeted rack data until product definitions are sent.");
             }
             return false;
         }
-        catch { Warn("Could not check product readiness. Using original RPC."); return true; }
+        catch (Exception ex)
+        {
+            if (!held) Warn($"Station check unavailable ({ex.GetType().Name}). Using original RPC.");
+            return !held;
+        }
     }
 
     public override void OnUpdate()
     {
-        if ((Racks.Count == 0 && Peers.Count == 0) || Now < nextCheck) return;
+        CheckScreen();
+        if ((Stations.Count == 0 && Peers.Count == 0) || Now < nextCheck) return;
         nextCheck = Now + 0.05;
         foreach (var peer in Peers.Values)
         {
@@ -356,7 +446,7 @@ public sealed partial class Mod : MelonMod
             peer.Warned = true;
             Warn($"Server: no stage update for 20s at {peer.Stage}. This alone does not prove a stall.");
         }
-        Racks.Pump(Now, Warn);
+        Stations.Pump(Now, Warn);
     }
 
     private static readonly Dictionary<IntPtr, Peer> Peers = new();

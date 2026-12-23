@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../src/JoinPolicy.cs" Link="JoinPolicy.cs" />
     <Compile Include="../src/JoinLog.cs" Link="JoinLog.cs" />
+    <Compile Include="../src/SteamLimits.cs" Link="SteamLimits.cs" />
   </ItemGroup>
 </Project>

@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("Schedule I Multiplayer Fix")]
 [assembly: AssemblyProduct("Schedule I Multiplayer Fix")]
-[assembly: AssemblyVersion("0.2.2.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
 
 namespace ScheduleSetup
 {
@@ -81,7 +81,7 @@ namespace ScheduleSetup
             StartPosition = FormStartPosition.CenterScreen;
             Line("SCHEDULE I     /     0.4.7f12    •    IL2CPP", 24, 23, 9, Lime, true);
             Line("Multiplayer Fix", 45, 50, 23, Ink, true);
-            Line("Beta 0.2.2    ·    Includes MelonLoader 0.7.5 and local .NET 6", 101, 28, 10, Muted, false);
+            Line("Beta 0.3.0    ·    Includes MelonLoader 0.7.5 and local .NET 6", 101, 28, 10, Muted, false);
             detection = Line("Game folder", 145, 24, 10, Lime, true);
             folder.Multiline = true;
             folder.SetBounds(32, 176, 520, 47);

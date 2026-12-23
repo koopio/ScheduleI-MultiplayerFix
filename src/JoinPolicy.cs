@@ -39,7 +39,9 @@ internal sealed class JoinPolicy
     internal static string Stage(string? value)
     {
         value = value?.Replace(" ", string.Empty);
-        foreach (var label in new[] { "NPCBehavio", "NPCInventory", "WorldStorage",
+        if (value?.Contains("NPCInventor", StringComparison.OrdinalIgnoreCase) == true) return "NPCInventory";
+        if (value?.Contains("StorageEntit", StringComparison.OrdinalIgnoreCase) == true) return "WorldStorage";
+        foreach (var label in new[] { "NPCBehavio", "WorldStorage", "MixingStation",
             "DryingRack", "Product", "SpawningPlayer", "LoadingWorld", "WaitingForAuth",
             "LoadingScene", "Initializing", "LoadingData", "WaitingForHost" })
         {
@@ -51,7 +53,7 @@ internal sealed class JoinPolicy
 }
 
 // One FIFO per connection. Never issue an automatic second send after an exception.
-internal sealed class PendingRacks
+internal sealed class PendingStations
 {
     internal sealed record Entry(Func<bool> Alive, Func<bool> Ready, Action Send, double Added);
     private readonly Dictionary<IntPtr, Queue<Entry>> queues = new();
@@ -92,7 +94,7 @@ internal sealed class PendingRacks
                 catch
                 {
                     alive = false;
-                    warn("Could not verify rack/peer lifetime.");
+                    warn("Could not verify station or connection lifetime.");
                 }
                 try { ready = alive && item.Ready(); }
                 catch { ready = false; }
@@ -107,7 +109,7 @@ internal sealed class PendingRacks
                 }
                 sent++;
                 try { item.Send(); }
-                catch { warn("Rack RPC failed. Not retrying a potentially delivered operation."); }
+                catch { warn("Station RPC failed. Not retrying a potentially delivered operation."); }
             }
             if (queue.Count == 0 && queues.TryGetValue(pair.Key, out var current) && current == queue)
                 queues.Remove(pair.Key);
@@ -141,5 +143,38 @@ internal sealed class SessionEnd
         if (closed || account == 0 || !remoteStopped || stillInUse) return false;
         closed = true;
         return true;
+    }
+}
+
+internal sealed class ScreenGate
+{
+    private double? readySince;
+    private double lastPoll;
+    internal string Status { get; private set; } = "Awaiting readiness checks";
+    internal void Reset()
+    {
+        readySince = null;
+        Status = "Awaiting readiness checks";
+    }
+
+    internal bool Poll(double now, bool replicated, bool loaded, bool loading, bool inWorld,
+        bool playerReady, bool open, bool tutorial)
+    {
+        // A suspended game or a long frame cannot count as continuous readiness.
+        if (now - lastPoll > 1.5 || now < lastPoll) Reset();
+        lastPoll = now;
+        string? blocked = !replicated ? "Replication incomplete" :
+            !open ? "Screen already closed" : tutorial ? "Tutorial screen" :
+            !inWorld ? "Outside game scene" : !loaded ? "World not loaded" :
+            loading ? "Game still loading" : !playerReady ? "Local player not spawned and loaded" : null;
+        if (blocked != null)
+        {
+            Reset();
+            Status = blocked;
+            return false;
+        }
+        Status = "Confirming stable readiness";
+        readySince ??= now;
+        return now - readySince.Value >= 5;
     }
 }

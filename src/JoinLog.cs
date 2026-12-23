@@ -14,6 +14,7 @@ internal sealed class JoinLog : IDisposable
     private readonly string? unity;
     private long position;
     private string partial = "";
+    private int traceLines;
     private readonly string file;
     private readonly FileStream owner;
     private readonly Timer? timer;
@@ -34,7 +35,7 @@ internal sealed class JoinLog : IDisposable
             if (File.Exists(from)) File.Move(from, Path.Combine(directory, $"Previous-{i}.log"), true);
         }
         using (File.Open(file, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { }
-        Note("START", "Multiplayer Fix 0.2.2 | Local time | Local diagnostics only. No automatic uploads.");
+        Note("START", "Multiplayer Fix 0.3.0 | Local time | Local diagnostics only. No automatic uploads.");
         try { if (File.Exists(unity)) position = new FileInfo(unity).Length; } catch { }
         if (automatic) timer = new Timer(_ => Tick(), null, 1000, 1000);
     }
@@ -88,7 +89,9 @@ internal sealed class JoinLog : IDisposable
     private static string Hint(string stage) => stage switch
     {
         "NPCBehaviors" or "NPCInventory" or "WorldStorage" =>
-            "Compare host and client timestamps. Test a copy of the world with empty drying racks.",
+            "Compare host and client timestamps. On a copy, try empty racks and finish any unnamed recipes.",
+        "MixingStation" => "Finish any pending recipe and compare with an idle mixing station on a test copy.",
+        "WaitingForWorld" => "Host replication completion arrived. Check client initialization and player spawning.",
         "DryingRack" or "Product" => "Empty custom mixes from drying racks on a copy of the save, then reload.",
         "WaitingForAuth" or "Joining" => "Check both Steam sessions and game versions. Try a fresh invite.",
         "SpawningPlayer" => "Check whether the host finished sending data. Try joining from the lobby before world load.",
@@ -99,18 +102,39 @@ internal sealed class JoinLog : IDisposable
     internal static (string Code, string Message)? Classify(string line)
     {
         bool Has(string value) => line.Contains(value, StringComparison.OrdinalIgnoreCase);
+        if (Has("LimitExceeded") && (Has("SendMessageToConnection") || Has("FishySteamworks")))
+            return ("SEND_QUEUE", "Steam rejected a send because the queue was full. Check SendBufferSize in TRANSPORT on the sender.");
         if (Has("individual message is too big") || Has("exceeded maximum allowed MTU"))
             return ("MESSAGE_SIZE", "Transport reported an oversized message. Check the LIMIT line on the sending PC.");
         if (Has("DuplicateRequest") && (Has("Auth") || Has("Steam")))
             return ("DUPLICATE_AUTH", "Duplicate Steam authentication request. Close the prior connection and use a new invite.");
-        if (Has("Authentication failed") || Has("InvalidTicket") && Has("Auth"))
-            return ("AUTH_FAILED", "Authentication failed. Verify both Steam sessions and try a fresh invite.");
-        if (Has("host left game") || Has("host left the game"))
+        if (Has("Authentication failed") || Has("Authorisation failed") || Has("InvalidTicket") && Has("Auth"))
+            return ("AUTH_FAILED", "Authentication failed. Confirm Steam friendship with the host, Steam login and matching builds. Try a new invite.");
+        if (Has("host left game") || Has("host left the game") || Has("host has left the game"))
             return ("HOST_LOST", "Game reported loss of the host. This does not establish that the host quit.");
         if (Has("connection timed out") || Has("connection timeout") || Has("client timed out") || Has("server timed out"))
             return ("TIMEOUT", "Game reported a connection timeout. Compare the last stages on both PCs.");
         if (Has("NullReferenceException") || Has("IndexOutOfRangeException") || Has("KeyNotFoundException"))
             return ("EXCEPTION", "Game logged an exception. It may be unrelated to joining. Check Player.log near this timestamp.");
+        return null;
+    }
+
+    // Only label known frames immediately following an exception. Never copy a stack trace.
+    private static string? Frame(string line)
+    {
+        string frame = line.TrimStart();
+        if (frame.StartsWith("at ", StringComparison.Ordinal)) frame = frame.Substring(3);
+        if (frame.StartsWith("Il2Cpp", StringComparison.Ordinal)) frame = frame.Substring(7);
+        bool Is(string prefix) => frame.StartsWith(prefix, StringComparison.Ordinal);
+        if (Is("ScheduleOne.AvatarFramework.Eye.")) return "Avatar eye animation";
+        if (Is("ScheduleOne.ObjectScripts.DryingRack.")) return "Drying rack";
+        if (Is("ScheduleOne.ObjectScripts.MixingStation.")) return "Mixing station";
+        if (Is("ScheduleOne.Networking.ReplicationQueue.")) return "Replication queue";
+        if (Is("ScheduleOne.Networking.FishNetSteamAuthenticator.")) return "Steam authentication";
+        if (Is("ScheduleOne.Product.ProductManager.")) return "Product manager";
+        if (Is("ScheduleOne.Persistence.LoadManager.")) return "World loading";
+        if (Is("ScheduleOne.Storage.StorageEntity.")) return "Storage";
+        if (Is("FishySteamworks.")) return "Steam transport";
         return null;
     }
 
@@ -128,11 +152,31 @@ internal sealed class JoinLog : IDisposable
         partial = lines[^1].Length > 4096 ? "" : lines[^1];
         for (int i = 0; i < lines.Length - 1; i++)
         {
-            var match = Classify(lines[i]);
+            string line = lines[i];
+            var match = Classify(line);
+            if (traceLines > 0)
+            {
+                if (string.IsNullOrWhiteSpace(line) || match != null) traceLines = 0;
+                else
+                {
+                    traceLines--;
+                    if (Frame(line) is { } area)
+                    {
+                        Note("CONTEXT", $"Exception stack includes {area}. This alone does not identify a cause.");
+                        traceLines = 0;
+                    }
+                }
+            }
             if (match is not { } m) continue;
             if (signals.TryGetValue(m.Code, out double previous) && clock() - previous < 10) continue;
             signals[m.Code] = clock();
-            Note(m.Code, m.Message);
+            if (m.Code == "EXCEPTION")
+            {
+                traceLines = 5;
+                string state = active.Count > 0 ? "A loading stage was active." : "No join stage was being tracked.";
+                Note(m.Code, $"{state} {m.Message}");
+            }
+            else Note(m.Code, m.Message);
         }
     }
 

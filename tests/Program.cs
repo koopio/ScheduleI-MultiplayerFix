@@ -30,13 +30,13 @@ Check(JoinPolicy.Stage("WorldStorageEntity") == "WorldStorage", "Recognize stora
 Check(JoinPolicy.Stage("SpawningPlayer") == "SpawningPlayer", "Recognize spawn stage");
 Check(JoinPolicy.Stage("User-supplied item name") == "Other", "Redact unknown text");
 
-var q = new PendingRacks();
+var q = new PendingStations();
 IntPtr a = new(1), b = new(2);
 var sent = new List<int>();
 var warnings = new List<string>();
 bool active = true;
 bool readyA = false, readyB = false;
-PendingRacks.Entry Entry(int id, Func<bool> ready) =>
+PendingStations.Entry Entry(int id, Func<bool> ready) =>
     new(() => active, ready, () => sent.Add(id), 0);
 Check(!q.Hold(a, Entry(0, () => true)), "Ready data goes directly to game");
 Check(!q.Hold(IntPtr.Zero, Entry(0, () => false)), "No queue for unknown connection");
@@ -149,9 +149,18 @@ using (var log = new JoinLog(testPath, () => clock, unity, false))
     Check(events.Contains("[HOST_LOST]") && events.Contains("[EXCEPTION]"), "Host loss and engine exceptions");
     Check(File.ReadAllLines(latest).Count(l => l.Contains("[TIMEOUT]")) == 1, "Repeated errors rate limited");
     Check(!events.Contains("USER_") && !events.Contains("1234567890"), "Private strings excluded");
+    File.AppendAllText(unity, "  at ScheduleOne.ObjectScripts.MixingStation.User_9999()\n");
+    log.Tick();
+    Check(File.ReadAllText(latest).Contains("A loading stage was active.") &&
+          File.ReadAllText(latest).Contains("stack includes Mixing station"), "Stack context across log reads");
     log.End("Local", "Disconnected.");
     clock += 50;
+    File.AppendAllText(unity, "NullReferenceException\n  at ScheduleOne.AvatarFramework.Eye.StopEyeCoroutines() [private]\n\n  at FishySteamworks.Client.ClientSocket.Test()\n");
     log.Tick();
+    var idle = File.ReadAllText(latest);
+    Check(idle.Contains("No join stage was being tracked.") && idle.Contains("stack includes Avatar eye animation") &&
+        !idle.Contains("stack includes Steam transport"), "Separate menu exceptions and stop at first recognized frame");
+    Check(!idle.Contains("9999") && !idle.Contains("[private]") && !idle.Contains("StopEyeCoroutines"), "Raw stack traces never copied");
     Check(File.ReadAllLines(latest).Count(l => l.Contains("[WAIT]")) == 1, "No warning after disconnect");
 }
 Check(File.ReadAllText(latest).Contains("Mod stopped."), "Clean exit recorded");
@@ -164,4 +173,75 @@ Check(File.ReadAllText(Path.Combine(testPath, "Previous-1.log")).Contains("sessi
 Check(Directory.GetFiles(testPath, "Previous-*.log").Length == 4, "Log retention bounded");
 foreach (string file in Directory.GetFiles(testPath)) File.Delete(file);
 Directory.Delete(testPath);
+Check(JoinPolicy.Stage("Syncing NPC Inventories") == "NPCInventory" &&
+      JoinPolicy.Stage("StorageEntity") == "WorldStorage" &&
+      JoinPolicy.Stage("Mixing Station") == "MixingStation", "Additional reported stage aliases");
+Check(JoinLog.Classify("SendMessageToConnection k_EResultLimitExceeded")?.Code == "SEND_QUEUE" &&
+      JoinLog.Classify("individual message is too big")?.Code == "MESSAGE_SIZE" &&
+      JoinLog.Classify("Steam Workshop k_EResultLimitExceeded") == null, "Separate queue pressure, oversize and unrelated errors");
+Check(SteamLimits.Target(524288, SteamLimits.QueueBytes) == 2097152 &&
+      SteamLimits.Target(10000, SteamLimits.ConnectedMs) == 30000, "Steam queue and timeout targets");
+Check(SteamLimits.Target(35000, 30000) == 35000 && SteamLimits.Target(-1, 1000) == -1 &&
+      SteamLimits.Target(0, 1000) == 0, "Preserve larger, unknown and disabled Steam settings");
+var notices = new List<string>();
+void State(uint owner, uint remote, uint listener, bool server, string state = "Connected", int reason = 0)
+{
+    var info = new { m_hListenSocket = new Handle(listener),
+        m_eState = "k_ESteamNetworkingConnectionState_" + state, m_eEndReason = reason };
+    SteamLimits.Changed(new { _socket = new Handle(owner) },
+        new { m_info = info, m_hConn = new Handle(remote) }, server, false, false,
+        (code, message) => notices.Add(code + " " + message));
+}
+State(10, 0, 10, true);
+State(10, 11, 12, true);
+State(10, 11, 10, false);
+State(0, 11, 0, true);
+State(10, 10, 0, false, "Connecting");
+Check(notices.Count == 0, "Foreign, invalid, and incomplete Steam connections ignored");
+State(10, 11, 10, true);
+State(11, 11, 0, false);
+Check(notices.Count == 2 && notices[0].StartsWith("TRANSPORT Host") &&
+    notices[1].StartsWith("TRANSPORT Client"), "Listener and client handle checks are independent");
+State(11, 11, 0, false, "ProblemDetectedLocally", 5003);
+State(10, 11, 10, true, "ClosedByPeer", 4001);
+Check(notices.Count == 4 && notices[2].Contains("5003") && notices[3].Contains("4001") &&
+      !SteamLimits.EndHint(123).Contains("timed out"), "Report actual end code without guessing unknown causes");
+var gate = new ScreenGate();
+for (int bits = 0; bits < 128; bits++)
+{
+    bool Bit(int i) => (bits & (1 << i)) != 0;
+    gate.Reset();
+    for (int tick = 0; tick <= 12; tick++)
+    {
+        bool result = gate.Poll(tick * .5, Bit(0), Bit(1), Bit(2), Bit(3), Bit(4), Bit(5), Bit(6));
+        if (result != (bits == 59 && tick >= 10)) throw new Exception($"Readiness {bits} at {tick}");
+    }
+}
+Check(true, "All 128 combinations of replication, scene, player and screen readiness");
+bool Stable(double seconds, bool player = true) => gate.Poll(seconds, true, true, false, true, player, true, false);
+gate.Reset();
+for (int i = 0; i <= 4; i++) Stable(i);
+Check(!Stable(5, false) && gate.Status.Contains("player") && !Stable(6), "Loss of player resets close timer");
+Check(!Stable(45), "Suspended game does not count towards screen readiness");
+for (int i = 46; i < 50; i++) Stable(i);
+Check(Stable(50), "Five seconds of uninterrupted readiness required");
+gate.Reset();
+Check(!Stable(51), "New screen cannot inherit readiness");
+var order = new List<string>();
+bool mixing = true, definitions = false;
+q.Hold(a, new(() => true, () => definitions, () => order.Add("rack"), 0));
+q.Hold(a, new(() => mixing, () => true, () => order.Add("old mix"), 0));
+q.Hold(a, new(() => true, () => true, () => order.Add("new mix"), 0));
+q.Pump(1, warnings.Add);
+Check(order.Count == 0, "Mixer waits behind older rack update on same connection");
+mixing = false;
+definitions = true;
+q.Pump(2, warnings.Add);
+Check(order.SequenceEqual(new[]{"rack","new mix"}) && q.Count == 0, "Replaced operation excluded from ordered release");
 Console.WriteLine($"{count} checks passed.");
+
+sealed class Handle(uint id)
+{
+    public readonly uint m_HSteamNetConnection = id;
+    public readonly uint m_HSteamListenSocket = id;
+}

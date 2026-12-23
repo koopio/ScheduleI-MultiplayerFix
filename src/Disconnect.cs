@@ -66,14 +66,14 @@ public sealed partial class Mod
             if (state?.ToString() == "Started")
             {
                 // FishNet can reuse a connection object after a disconnect.
-                Racks.Discard(Pointer(__0));
+                Stations.Discard(Pointer(__0));
                 if (Peers.Remove(Pointer(__0), out var old)) report?.End(old.Label, "Connection replaced.");
                 WriteInfo("Remote connection opened. Waiting for authentication.");
                 return;
             }
             if (state?.ToString() != "Stopped") return;
             var key = Pointer(__0);
-            Racks.Discard(key);
+            Stations.Discard(key);
             if (Peers.Remove(key, out var peer))
             {
                 report?.End(peer.Label, "Disconnected before replication completed. Compare the other PC's log.");

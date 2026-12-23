@@ -156,9 +156,9 @@ In favor of the queue: the developer's statement about bandwidth, the graffiti f
 
 | Check | Status for 0.4.0 |
 | --- | --- |
-| 165 automated checks: refused messages, limits, disconnects, station order, timeouts, readiness, sessions, logging and privacy | Passed on Linux |
+| 165 automated checks: refused messages, limits, disconnects, station order, timeouts, readiness, sessions, logging and privacy | Passed on Linux. 164 passed on Windows, where a full disk is not simulated |
 | 508 transport runs and the mod's hook with Valve's library | Passed on Linux, not the Steam client |
-| 124 installer checks: discovery, damaged and unknown files, interruption at each step, rollback, update, removal, window layout at 100% to 200% scaling | Passed under Wine |
+| 128 installer checks: discovery, damaged and unknown files, links, interruption at each step, rollback, update, removal and window layout | Passed on Windows in synthetic game folders. Layout at 125% to 200% scaling was checked under Wine |
 | Hook, transport check and method callers inside the game | **Not run yet** |
 | Installer with a real game installation | **Not run yet** |
 | Join with two Steam accounts | **Not run yet** |

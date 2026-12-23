@@ -239,6 +239,7 @@ definitions = true;
 q.Pump(2, warnings.Add);
 Check(order.SequenceEqual(new[]{"rack","new mix"}) && q.Count == 0, "Replaced operation excluded from ordered release");
 LogChecks.Run(Check);
+BacklogChecks.Run(Check);
 Console.WriteLine($"{count} checks passed.");
 
 sealed class Handle(uint id)

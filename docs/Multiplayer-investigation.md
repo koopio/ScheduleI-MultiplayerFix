@@ -1,6 +1,6 @@
 # Multiplayer join investigation
 
-**Beta 0.4.0 • Windows x64 • Steam build 25796331 • 0.4.7f12 IL2CPP • Sources reviewed on 23 December 2026**
+**Beta 0.4.0 • Windows x64 • Steam build 27464112 • 0.4.8f10 IL2CPP • Sources reviewed on 24 December 2026**
 
 "Cannot join" covers at least four separate problems: a stalled loading screen, a failed authentication, a lost connection, and damaged or outdated save data. This page records what is known about each, how strong the evidence is, and what the mod does about it.
 
@@ -8,10 +8,11 @@
 
 | Finding | Confidence | What the mod does |
 | --- | --- | --- |
-| When Steam's outgoing queue is full, the game's transport drops a reliable message for good. | **High** for the mechanism. It is visible in the upstream source and was reproduced with Valve's library. **Unknown** for how many real joins it affects. No public Schedule I log shows it. | Keeps the refused messages in order and sends them when Steam has room. |
-| Drying rack, mixer or new recipe data can reach a joining client before the product it refers to. | **Medium.** Many player reports and three official ordering fixes point to it. It was not reproduced here. | Delays targeted station updates while product data is still being sent to that player. |
+| When Steam's outgoing queue is full, the game's transport drops a reliable message for good. | **High** for the mechanism. It is visible in the upstream source and was reproduced inside the game, through the game's own transport. **Unknown** for how many real joins it affects. No public Schedule I log shows it. | Keeps the refused messages in order and sends them when Steam has room. |
+| Drying rack, mixer or new recipe data can reach a joining client before the product it refers to. | **Medium.** Many player reports and four official ordering fixes point to it. It was not reproduced here. | Delays targeted station updates while product data is still being sent to that player. Build 0.4.8f10 now does this itself for every placed item. |
 | A message above 512 KiB makes the transport close the connection. | **High** for the mechanism in the upstream source. **Low** as an explanation for a given "Host left the game". | Limits the message size that the transport offers to FishNet. |
-| A Steam session that was never ended can block the next join as a duplicate. | **Medium.** Two mod projects describe it, and Valve documents that each session must be ended. | Ends a leftover session only after the game has removed its association. |
+| A Steam session that was never ended can block the next join as a duplicate. | **Low** for build 0.4.8f10. Its disconnect handler contains the call that ends the session. | Nothing. Earlier versions of the mod repeated that call. |
+| A click into the loader's console window pauses the game. | **High.** It stopped the game for five minutes during a check. It can only affect players who use MelonLoader. | Turns off mouse selection in that window. |
 | The loading screen can stay open although the player is ready. | **Medium.** Players report moving behind it. | Asks the game to close it after five seconds of confirmed readiness. |
 
 The label on the loading screen is weak evidence. It shows the last observed progress, not the faulty object, and several groups saw it change between attempts.
@@ -49,12 +50,22 @@ The review covered 119 Steam threads and 74 official announcements. Reports with
 | 2 Nov 2025 | [0.4.1](https://store.steampowered.com/news/app/3164500/view/779811868704244483) | Replication queue that spreads out join traffic. The developer calls exceeded bandwidth limits a likely cause of many connection issues |
 | 18 Nov 2025 | [0.4.1f12](https://store.steampowered.com/news/app/3164500/view/624438963127452000) | Large networking rewrite to reduce bandwidth |
 | 26 Dec 2025 | [0.4.2](https://store.steampowered.com/news/app/3164500/view/523111043238463501) | Fixed item data reaching a joining client before the created product |
-| 9 Oct 2026 | [0.4.7](https://store.steampowered.com/news/app/3164500/view/690894858003415257) | Current stable version. No join fix listed |
+| 9 Oct 2026 | [0.4.7](https://store.steampowered.com/news/app/3164500/view/690894858003415257) | No join fix listed |
 | 5 Dec 2026 | [0.4.8 beta](https://store.steampowered.com/news/app/3164500/view/714545101887506361) | Fixed clients receiving data in the wrong order, and a drying rack index error |
+| 24 Dec 2026 | [0.4.8](https://store.steampowered.com/news/app/3164500/view/234913738898016249) | Stable release, build 0.4.8f10. Lists the same fix for clients receiving data in the wrong order |
 
 Reports about racks are older than the replication queue, so the queue cannot be their original cause. No official note mentions "Authentication failed" or "Host left the game".
 
-**The 0.4.8 beta is not supported.** It may make the station ordering unnecessary. A [compatibility tracker](https://github.com/ifBars/S1API/issues/454) also lists changes to loading code that this mod reads. The mod and setup check the game's metadata and refuse any build that was not verified. No two-player join result on 0.4.8 was found.
+**Only build 0.4.8f10 is supported.** The mod and setup check the game's metadata and refuse any other build. No two-player join result on this build was found.
+
+### What changed in 0.4.8f10
+
+The interfaces of both builds were compared, and the native code of 0.4.8f10 was read inside the running game.
+
+- The join function has a new name and the exit function has different parameters. Mod versions made for 0.4.7f12 refuse this build.
+- Every placed item now asks whether the joining player has already been sent the product data, and otherwise waits. Racks and mixers are included. This matches the official note and the strongest player reports.
+- The transport still gives up a message that Steam refuses. This problem is not fixed.
+- The game contains a second connection method through Unity's relay service. Its use on Steam was not confirmed. The mod logs a note if a join does not use the Steam transport.
 
 ## Join sequence and first check
 
@@ -92,7 +103,11 @@ The mod handles exactly this result:
 - A disconnect discards everything held for that connection.
 - The mod offers messages at most ten times a second for each connection. This leaves room for movement and other short-lived updates.
 
-The game ships its own build of the transport. The references above show the upstream source. The [developer check](#repeating-the-developer-check) reports whether the game's own code reaches the hook.
+The game ships its own build of the transport. The references above show the upstream source. The [developer check](#repeating-the-developer-check) confirmed the same behavior in the game's code.
+
+### Patches that never ran
+
+The native compiler copies many small methods into their callers. A patch on such a method is registered without an error but never runs. The developer check lists the real callers, and it found this for the public Steam send function, the client's progress and completion messages, the host's progress messages, the load status and the drying rack message. Version 0.3.0 patched all of these except the send function. The method metadata of build 0.4.7f12 showed the same pattern, but its native code can no longer be checked. Version 0.4.0 patches code that the game reaches, or reads the state directly.
 
 ## Measurements
 
@@ -113,6 +128,21 @@ One Linux machine, encrypted local connection, default rate of 256 KiB per secon
 - The mod's real hook gave the same result in a small test host: 64/64 messages of 64 KiB, 8/8 of 511 KiB and 4,096/4,096 of 1 KiB. If the hook itself fails in the middle of a transfer, the loss is logged and no older message arrives after a newer one.
 
 These runs do not include the Steam client, a relay, the game or a world. The amount of data in a real join was not measured. Valve's web page says the default rate is unlimited, while the open-source code uses 256 KiB per second. The mod logs the actual values under TRANSPORT.
+
+### Inside the game, build 0.4.8f10
+
+The real Steam client, local socket pairs, 24 December 2026. "Game transport" sends with the game's own FishySteamworks code.
+
+| Data sent at once | Without the mod | With the mod |
+| --- | ---: | ---: |
+| Game transport, 64 messages of 64 KiB | 8/64 | **64/64** |
+| Game transport, 4,096 messages of 1 KiB | 876/4,096 | **4,096/4,096** |
+| 64 messages of 64 KiB | 8/64 | **64/64** |
+| 64 messages of 64 KiB, 2 MiB queue | 32/64 | **64/64** |
+| 8 messages of 511 KiB, 2 MiB queue | 4/8 | **8/8** |
+| Two receivers, the first stops reading for 5 s, 2 MiB queue | 32/64 and 32/64 | **64/64 and 64/64** |
+
+Everything that arrived with the mod was undamaged and in order. Without the mod, 364 of the 876 small messages arrived after a gap, so the receiver got later data while earlier data was missing. When one of two connections closed during a transfer, the other still received all 64 messages, and the log listed the messages that were given up. Steam reported a rate of 262,144 bytes per second, so 4 MiB took 16.5 seconds. The game was in its main menu. No world was loaded and no second player took part.
 
 ### Larger queue, Steam client in the game (0.3.0)
 
@@ -135,16 +165,17 @@ Steam readback confirmed 524,288 → 2,097,152 bytes and 10,000 → 30,000 ms. T
 | LimitSteamMessages | Kept | Matches the documented Steam limit. |
 | ExtendSteamTimeout | Kept | Gives a stalled client more time. No measurement shows that it helps, and a real disconnect takes longer to notice. |
 | ClientProgressGrace | Kept | Bounded to 30 seconds and only while tasks change. |
-| ExperimentalRackOrder, OrderMixingStations | Kept, experimental | Fit the strongest reports. The game's method metadata lists no callers for some of the hooked methods, so the game might bypass them. The developer check reports this. |
+| ExperimentalRackOrder, OrderMixingStations | Kept, experimental | Fit the strongest reports. Build 0.4.8f10 orders this data itself, so the options should find nothing to hold. They stay until a two-player test confirms that. |
 | CloseStaleLoadingScreen | Kept | Uses the game's own close method once and never sets a completion flag. |
-| CloseStaleSessions | Kept | Valve documents that each session must be ended. |
+| CloseStaleSessions | Removed | The game ends the session in the same handler. The mod could not see that and would have ended it twice. |
+| IgnoreConsoleClicks | New, on | Prevents a pause of the whole game. Text in the console can no longer be selected by dragging. The log file has the same text. |
 | ShowMenuStatus | Kept | Display only. |
 
 ## Strongest evidence against a full queue as the main cause
 
 1. Pressing DONE on one recipe, or removing one unnamed mix, fixed some joins. That removes almost no data.
 2. One player reports that mixed products on racks block joining and pure ones do not. This points to content, not size.
-3. The developer fixed three ordering bugs that match these reports. The game's own order can be wrong even if every message arrives.
+3. The developer fixed four ordering bugs that match these reports. The game's own order can be wrong even if every message arrives.
 4. An exception can leave the same screen. A [published trace](https://github.com/alexanderisgood/Schedule2-Mod/pull/1) from a modded game shows one ending the client's loading.
 5. Small and new worlds also fail, and some failures happen only when rejoining.
 6. The game's replication queue already spreads out traffic since November 2025. Reports continued.
@@ -156,11 +187,12 @@ In favor of the queue: the developer's statement about bandwidth, the graffiti f
 
 | Check | Status for 0.4.0 |
 | --- | --- |
-| 165 automated checks: refused messages, limits, disconnects, station order, timeouts, readiness, sessions, logging and privacy | Passed on Linux. 164 passed on Windows, where a full disk is not simulated |
+| 167 automated checks: refused messages, limits, disconnects, station order, timeouts, readiness, console input, logging and privacy | Passed on Linux. 166 passed on Windows, where a full disk is not simulated |
 | 508 transport runs and the mod's hook with Valve's library | Passed on Linux, not the Steam client |
 | 128 installer checks: discovery, damaged and unknown files, links, interruption at each step, rollback, update, removal and window layout | Passed on Windows in synthetic game folders. Layout at 125% to 200% scaling was checked under Wine |
-| Hook, transport check and method callers inside the game | **Not run yet** |
-| Installer with a real game installation | **Not run yet** |
+| Hook, transport check and method callers inside the game | Passed on 0.4.8f10, main menu only |
+| Installer with a real game installation | Passed on 0.4.8f10: update of a folder with 0.3.0, start through Steam, menu status, repeated setup, removal with and without another mod, reinstall. Saves unchanged. A folder without any loader files was tested only synthetically |
+| Console protection | The setting was read back inside the game. A real click with the mod installed was **not tested** |
 | Join with two Steam accounts | **Not run yet** |
 
 An intermediate shutdown of 0.3.0 logged an exception in avatar eye animation outside a join. It did not repeat.

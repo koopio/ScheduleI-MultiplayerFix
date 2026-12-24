@@ -1,18 +1,18 @@
 # Schedule I Multiplayer Fix
 
-**Beta 0.4.0 · Windows x64 · Steam 0.4.7f12 (IL2CPP)** · [English README](README.md)
+**Beta 0.4.0 · Windows x64 · Steam 0.4.8f10 (IL2CPP)** · [English README](README.md)
 
-## [Stáhnout instalátor pro Windows (.exe, 54,2 MiB)](https://github.com/koopio/ScheduleI-MultiplayerFix/releases/download/v0.4.0-beta/ScheduleI-MultiplayerFix-Setup.exe)
+## [Stáhnout instalátor pro Windows (.exe, 54,3 MiB)](https://github.com/koopio/ScheduleI-MultiplayerFix/releases/download/v0.4.0-beta/ScheduleI-MultiplayerFix-Setup.exe)
 
 Zavři hru a spusť **ScheduleI-MultiplayerFix-Setup.exe**. Obsahuje potřebný loader i běhové prostředí. Na [stránce vydání](https://github.com/koopio/ScheduleI-MultiplayerFix/releases/tag/v0.4.0-beta) najdeš kontrolní součet SHA-256 a v části **Assets** stejný soubor.
 
-Tenhle neoficiální mod pomáhá s připojováním do rozjetých světů. Když je odesílací fronta Steamu plná, původní hra data světa natrvalo zahodí. Mod si je ve správném pořadí podrží a odešle, jakmile se ve frontě uvolní místo. Upravuje také pořadí, ve kterém hostitel posílá informace o sušácích a míchačkách. Na každém počítači, kde je nainstalovaný, zaznamenává průběh načítání.
+Tenhle neoficiální mod pomáhá s připojováním do rozjetých světů. Když je odesílací fronta Steamu plná, původní hra data světa natrvalo zahodí. Mod si je ve správném pořadí podrží a odešle, jakmile se ve frontě uvolní místo. Hlídá také, aby data sušáků a míchaček počkala na produkty, na které odkazují. Na každém počítači, kde je nainstalovaný, zaznamenává průběh načítání.
 
-Při testu na jednom počítači s otevřenou síťovou knihovnou od Valve došlo původním způsobem 8 z 32 velkých zpráv. S modem jich došlo všech 64, nepoškozených a ve správném pořadí. Celé připojení dvou účtů Steamu do velkého světa zatím ověřené není, takže se neví, kolik nepovedených připojení mod opraví. Podrobnosti najdeš v [anglické zprávě o testech a hlášeních hráčů](docs/Multiplayer-investigation.md).
+Při testu na jednom počítači, přímo ve hře a přes její vlastní přenos Steamem, došlo bez modu 8 z 64 velkých zpráv. S modem jich došlo všech 64, nepoškozených a ve správném pořadí. Celé připojení dvou účtů Steamu do velkého světa zatím ověřené není, takže se neví, kolik nepovedených připojení mod opraví. Podrobnosti najdeš v [anglické zprávě o testech a hlášeních hráčů](docs/Multiplayer-investigation.md).
 
 ## Instalace a spuštění
 
-Mod podporuje sestavení hry **25796331**. Instalátor i mod ověřují verzi podle herních souborů. Pro Mono a ostatní sestavení je instalace vypnutá. Před testem si zazálohuj svět a použij jeho kopii.
+Mod podporuje sestavení hry **27464112** z 24. prosince 2026. Instalátor i mod ověřují verzi podle herních souborů. Pro Mono a ostatní sestavení je instalace vypnutá. Před testem si zazálohuj svět a použij jeho kopii.
 
 Začni u hostitele. Pro kontrolu načítací obrazovky, delší čekání při synchronizaci a log z obou stran nainstalujte stejnou verzi modu na oba počítače. Při testování vypněte ostatní mody, které upravují připojování.
 
@@ -72,10 +72,10 @@ Při zavřené hře otevři ve složce hry `UserData\MelonPreferences.cfg`. V se
 | IncreaseSteamQueue | U daného spojení zvýší menší kladný limit odesílací fronty na 2 MiB. Použije se jen tehdy, když je HoldRefusedMessages vypnutá nebo se nespustí, protože větší fronta zároveň zpožďuje údaje o pohybu. |
 | ExtendSteamTimeout | Kratší kladný časový limit navázaného spojení prodlouží na 30 sekund. Skutečné odpojení se může projevit později. |
 | ClientProgressGrace | Pokud se během posledních 10 sekund změnila úloha synchronizace, počká nejvýše 30 sekund od prvního vypršení limitu. |
-| ExperimentalRackOrder | Pozdrží data sušáků do odeslání definic produktů, nejdéle 15 sekund nebo do ukončení synchronizace hostitelem. |
-| OrderMixingStations | Zařadí aktualizace míchaček do stejné fronty jako sušáky. Vynechá mezitím ukončené nebo nahrazené operace. |
+| ExperimentalRackOrder | Pozdrží data sušáků do odeslání definic produktů, nejdéle 15 sekund nebo do chvíle, kdy hostitel odešle všechna připravená data. |
+| OrderMixingStations | Zařadí aktualizace míchaček do stejné fronty jako sušáky. Vynechá mezitím ukončené nebo nahrazené operace. Hra 0.4.8f10 už data řadí i sama, takže obě volby slouží jako druhá kontrola, dokud to nepotvrdí test ve dvou. |
 | CloseStaleLoadingScreen | Po dokončení synchronizace čeká na pět sekund stabilní připravenosti světa a postavy. Potom může požádat hru o zavření obrazovky mimo tutoriál. Po 90 sekundách kontrolu ukončí. |
-| CloseStaleSessions | Při odpojení zkusí ukončit zbývající relaci Steamu, pokud ji hra už s nikým nespojuje a mod nezaznamenal její ukončení. Výsledky ověření nemění. |
+| IgnoreConsoleClicks | Vypne výběr textu myší v okně konzole loaderu. Jinak jediné kliknutí do něj pozastaví celou hru a pozastavený hostitel odpojí všechny ostatní. |
 | ShowMenuStatus | Zobrazí v hlavním menu stav modu. |
 
 Řazení aktualizací stanic a zavírání načítací obrazovky jsou experimentální. Před uložením porovnejte inventáře, sklady, sušáky a míchačky na obou počítačích. Problémy s doručením pozvánky před navázáním spojení mod neřeší.

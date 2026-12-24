@@ -1,16 +1,16 @@
 # Schedule I Multiplayer Fix
 
-**Beta 0.4.0 · Windows x64 · Steam 0.4.7f12 (IL2CPP)** · [Český návod](README.cs.md)
+**Beta 0.4.0 · Windows x64 · Steam 0.4.8f10 (IL2CPP)** · [Český návod](README.cs.md)
 
-## [Download the Windows installer (.exe, 54.2 MiB)](https://github.com/koopio/ScheduleI-MultiplayerFix/releases/download/v0.4.0-beta/ScheduleI-MultiplayerFix-Setup.exe)
+## [Download the Windows installer (.exe, 54.3 MiB)](https://github.com/koopio/ScheduleI-MultiplayerFix/releases/download/v0.4.0-beta/ScheduleI-MultiplayerFix-Setup.exe)
 
 Run **ScheduleI-MultiplayerFix-Setup.exe** with the game closed. Setup includes the required loader and runtime. You can also find the installer under **Assets** on the [release page](https://github.com/koopio/ScheduleI-MultiplayerFix/releases/tag/v0.4.0-beta), along with its SHA-256 checksum.
 
-This unofficial mod helps players join large Schedule I worlds. When Steam's outgoing queue is full, the original game drops world data for good. The mod keeps that data in order and sends it as soon as Steam has room. It also changes when the host sends drying rack and mixing station updates. Each PC running the mod records its own loading progress.
+This unofficial mod helps players join large Schedule I worlds. When Steam's outgoing queue is full, the original game drops world data for good. The mod keeps that data in order and sends it as soon as Steam has room. It also makes sure that drying rack and mixing station data waits for the products it refers to. Each PC running the mod records its own loading progress.
 
-**Test status** · In a test on one PC with Valve's open-source networking library, original sending delivered 8 of 32 large messages. With the mod, all 64 arrived undamaged and in order. A complete join on a large save with two Steam accounts still needs testing, so it is not yet known how many failed joins this fixes. See the [investigation, sources and results](docs/Multiplayer-investigation.md).
+**Test status** · In a test on one PC, inside the game and through its own Steam transport, 8 of 64 large messages arrived without the mod. With the mod, all 64 arrived undamaged and in order. A complete join on a large save with two Steam accounts still needs testing, so it is not yet known how many failed joins this fixes. See the [investigation, sources and results](docs/Multiplayer-investigation.md).
 
-The installer and mod check the game metadata for build 25796331. Other builds, including Mono, are unsupported. The installer will not patch them. Export a backup and test on a copy of your world.
+The installer and mod check the game metadata for build 27464112 of 24 December 2026. Other builds, including Mono, are unsupported. The installer will not patch them. Export a backup and test on a copy of your world.
 
 ## Install and play
 
@@ -75,10 +75,10 @@ All ten options default to `true`. Edit the `[ScheduleIMultiplayerFix]` section 
 | IncreaseSteamQueue | Raises a smaller positive send queue limit to 2 MiB on the matching Steam connection. Used only when HoldRefusedMessages is off or could not start, because a larger queue also delays movement updates. |
 | ExtendSteamTimeout | Raises a shorter positive Steam connected timeout to 30 seconds. A genuine disconnect can take longer to detect. |
 | ClientProgressGrace | Delays the replication timeout only after task changes in the last 10 seconds, for at most 30 seconds from the first timeout. |
-| ExperimentalRackOrder | Delays targeted drying rack operations while the host is still sending product definitions. Uses a per-peer queue and a 15-second fallback, with early release before host completion. |
-| OrderMixingStations | Applies the same ordering to targeted mixer updates. Both station types share the queue. Operations that have ended or been replaced are discarded. |
+| ExperimentalRackOrder | Delays targeted drying rack operations while the host is still sending product definitions. Uses a per-peer queue, a 15-second fallback, and an early release once the host has sent its queued join data. |
+| OrderMixingStations | Applies the same ordering to targeted mixer updates. Both station types share the queue. Operations that have ended or been replaced are discarded. Game build 0.4.8f10 has its own ordering, so both options are a second check until a two-player test confirms it. |
 | CloseStaleLoadingScreen | After receiving replication completion, waits for five seconds of sampled world and local player readiness before asking the game to close an open non-tutorial loading screen. Stops checking after 90 seconds. |
-| CloseStaleSessions | Attempts to end a disconnected remote user's remaining Steam session when the game has removed its association and no corresponding cleanup was observed. Does not change authentication results. |
+| IgnoreConsoleClicks | Turns off text selection by mouse in the loader's console window. Otherwise a single click there pauses the whole game, and a paused host disconnects everyone. |
 | ShowMenuStatus | Shows the local initialization state in the main menu. |
 
 Station ordering and loading screen recovery are experimental. The host can observe a send before a client has received the data. A changed rack or interrupted join may still go out of sync. The mod avoids blindly replaying actions that could duplicate items. It does not fix Steam invitation failures before the game begins connecting.
@@ -102,6 +102,6 @@ Run `build\ScheduleI-MultiplayerFix-Setup.exe` after packaging. The build script
 
 ## Verification and limits
 
-Tests cover held messages and their limits, timeout policy, Steam socket ownership, screen readiness, queue order and isolation, disconnects, session cleanup decisions, log classification, privacy and rotation. Installer checks exercise discovery, repair, interruption, rollback, update and removal in separate test folders. See [measurements and limitations](docs/Multiplayer-investigation.md). A real large-save multiplayer test with two Steam accounts is still needed. Compare NPC inventories, storage, active drying racks and mixers on both PCs before saving over an existing world.
+Tests cover held messages and their limits, timeout policy, Steam socket ownership, screen readiness, queue order and isolation, disconnects, console input, log classification, privacy and rotation. Installer checks exercise discovery, repair, interruption, rollback, update and removal in separate test folders. See [measurements and limitations](docs/Multiplayer-investigation.md). A real large-save multiplayer test with two Steam accounts is still needed. Compare NPC inventories, storage, active drying racks and mixers on both PCs before saving over an existing world.
 
 Background reading includes the [game's replication queue update](https://store.steampowered.com/news/app/3164500/view/779811868704244483), [player reports](https://steamcommunity.com/app/3164500/discussions/1/594035123771881466/), [Steam session API](https://partner.steamgames.com/doc/api/iSteamUser) and community descriptions of [Join Game Fix](https://www.nexusmods.com/schedule1/mods/2546) and [Host Left Game Fix](https://www.nexusmods.com/schedule1/mods/2572).

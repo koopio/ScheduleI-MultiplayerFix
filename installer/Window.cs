@@ -93,7 +93,7 @@ namespace ScheduleSetup
             MaximizeBox = false;
             ShowIcon = false;
             StartPosition = FormStartPosition.CenterScreen;
-            Line("SCHEDULE I     /     0.4.7f12    •    IL2CPP", 24, 23, 9, Lime, true);
+            Line("SCHEDULE I     /     0.4.8f10    •    IL2CPP", 24, 23, 9, Lime, true);
             Line("Multiplayer Fix", 45, 50, 23, Ink, true);
             Line("Beta 0.4.0    ·    Includes MelonLoader 0.7.5 and local .NET 6", 101, 28, 10, Muted, false);
             detection = Line("Game folder", 145, 24, 10, Lime, true);

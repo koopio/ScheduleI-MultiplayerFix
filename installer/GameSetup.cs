@@ -24,7 +24,7 @@ namespace ScheduleSetup
     {
         const string LoaderSha = "D9907A43F57B8301E5564273E06C143B2ACFF10DF1DFA3722F07EF7AD628E9FC";
         const string RuntimeSha = "935DB5C6CEE19F2C016E67168BFAE7B491044735DE76C673ABB3B125DD325FD5E779D7EFE12BA80178D46689AE70A25E558A3FA846417D44C5F4CA256E7F4BF2";
-        const string MetadataSha = "E775C97DA277DA8EB1A90265478F3B65C9C3D6464AFF4F7255D45280A1D1181F";
+        const string MetadataSha = "CFDA14BE3C5C2FDA2850C996D259A4009CA6C5E4567B78ADA051CC2EA06507AF";
         const string ProxySha = "1B15C0B7C76C1942F40BBE3A3D2CE20776BD1854330D25E2B00FCF60B9A78B21";
         const string CoreSha = "00B69A9CE7AA6A202A83A0336AAB1A82B38EFC4418762CF5EBEF734A8FEA765B";
         // SHA-256 of every mod DLL published or handed out before this one. Setup may replace or remove these.
@@ -50,7 +50,7 @@ namespace ScheduleSetup
         const string Vault = "MultiplayerFix.Backup";
         const long Cluster = 4096;
 
-        const string Unsupported = "This game build is not supported. Setup works only with 0.4.7f12 (IL2CPP). Check for a newer version of the mod.";
+        const string Unsupported = "This game build is not supported. Setup works only with 0.4.8f10 (IL2CPP). Check for a newer version of the mod.";
         const string MissingFiles = "Some game files are missing. Verify the installed files of Schedule I in Steam, then try again.";
         const string Damaged = "The installer file is damaged. Download it again.";
         const string UnknownMod = "Mods has a ScheduleI.MultiplayerFix.dll that setup does not recognize. Move that file out of Mods, then try again.";

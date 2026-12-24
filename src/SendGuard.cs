@@ -33,15 +33,19 @@ public sealed partial class Mod
     {
         try
         {
-            var api = Assembly.Load("Il2Cppcom.rlabrecque.steamworks.net")
-                .GetType("Il2CppSteamworks.SteamNetworkingSockets", true)!;
-            var send = api.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            var steam = Assembly.Load("Il2Cppcom.rlabrecque.steamworks.net");
+            const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+            var send = steam.GetType("Il2CppSteamworks.SteamNetworkingSockets", true)!.GetMethods(any)
                 .Single(m => m.Name == "SendMessageToConnection");
+            // The game's transport calls this import directly. A patch on the wrapper above never runs.
+            var native = steam.GetType("Il2CppSteamworks.NativeMethods", true)!.GetMethods(any)
+                .Single(m => m.Name == "ISteamNetworkingSockets_SendMessageToConnection");
             var types = send.GetParameters().Select(p => p.ParameterType).ToArray();
             var handle = types[0].GetField("m_HSteamNetConnection");
             if (types.Length != 5 || handle?.FieldType != typeof(uint) || types[1] != typeof(IntPtr) ||
                 types[2] != typeof(uint) || types[3] != typeof(int) || types[4] != typeof(long).MakeByRefType() ||
-                !send.ReturnType.IsEnum)
+                !send.ReturnType.IsEnum || native.ReturnType != send.ReturnType ||
+                !native.GetParameters().Select(p => p.ParameterType).SequenceEqual(types.Prepend(typeof(IntPtr))))
                 throw new MissingMethodException();
             accepted = Enum.Parse(send.ReturnType, "k_EResultOK");
             refused = Enum.Parse(send.ReturnType, "k_EResultLimitExceeded");
@@ -51,7 +55,7 @@ public sealed partial class Mod
             steamSend = send;
             steamHandle = handle;
             gameThread = Environment.CurrentManagedThreadId;
-            HarmonyInstance.Patch(send, prefix: new HarmonyMethod(typeof(Mod), nameof(BeforeSend)),
+            HarmonyInstance.Patch(native, prefix: new HarmonyMethod(typeof(Mod), nameof(BeforeSend)),
                 postfix: new HarmonyMethod(typeof(Mod), nameof(AfterSend)));
             if (report != null) report.HoldsRefusals = true;
             WriteInfo("Hooked Steam message sending.");
@@ -73,12 +77,12 @@ public sealed partial class Mod
         Backlog.Hold(connection, new ReadOnlySpan<byte>((void*)data, (int)size), flags, Now);
 
     // Later reliable messages must wait behind the refused ones, or they would overtake them.
-    private static bool BeforeSend(object __0, IntPtr __1, uint __2, int __3, ref object __result)
+    private static bool BeforeSend(object __1, IntPtr __2, uint __3, int __4, ref object __result)
     {
-        if (!Guarded(__3)) return true;
+        if (!Guarded(__4)) return true;
         try
         {
-            uint connection = (uint)steamHandle!.GetValue(__0)!;
+            uint connection = (uint)steamHandle!.GetValue(__1)!;
             if (!sendSeen)
             {
                 sendSeen = true;
@@ -86,18 +90,18 @@ public sealed partial class Mod
             }
             if (!Backlog.Pending(connection)) return true;
             // If the limit is reached, report Steam's own refusal so the game sees an honest failure.
-            __result = Hold(connection, __1, __2, __3) ? accepted! : refused!;
+            __result = Hold(connection, __2, __3, __4) ? accepted! : refused!;
             return false;
         }
         catch { return StopGuard(); }
     }
 
-    private static void AfterSend(object __0, IntPtr __1, uint __2, int __3, ref object __result, bool __runOriginal)
+    private static void AfterSend(object __1, IntPtr __2, uint __3, int __4, ref object __result, bool __runOriginal)
     {
-        if (!__runOriginal || !Guarded(__3) || !Equals(__result, refused)) return;
+        if (!__runOriginal || !Guarded(__4) || !Equals(__result, refused)) return;
         try
         {
-            if (Hold((uint)steamHandle!.GetValue(__0)!, __1, __2, __3)) __result = accepted!;
+            if (Hold((uint)steamHandle!.GetValue(__1)!, __2, __3, __4)) __result = accepted!;
         }
         catch { StopGuard(); }
     }

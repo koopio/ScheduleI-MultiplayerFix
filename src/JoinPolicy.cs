@@ -131,18 +131,21 @@ internal sealed class PendingStations
     }
 }
 
-internal sealed class SessionEnd
+// Follows how much join data the host still has queued for one peer.
+internal sealed class HostQueue
 {
-    private readonly ulong account;
-    private bool closed;
+    private int waiting;
+    private bool used;
+    internal double Last { get; private set; }
+    internal HostQueue(double now) => Last = now;
 
-    internal SessionEnd(ulong id) => account = id;
-    internal void Observed(ulong id) { if (account == id) closed = true; }
-    internal bool Claim(bool remoteStopped, bool stillInUse)
+    // True once a queue that held data is empty. An untouched queue proves nothing yet.
+    internal bool Update(int count, double now)
     {
-        if (closed || account == 0 || !remoteStopped || stillInUse) return false;
-        closed = true;
-        return true;
+        if (count != waiting) Last = now;
+        waiting = count;
+        used |= count > 0;
+        return used && count == 0;
     }
 }
 

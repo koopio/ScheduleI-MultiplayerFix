@@ -18,9 +18,10 @@ public sealed partial class Mod : MelonMod
     private static int sequence;
     private static bool timedOut;
     private const string Local = "Local";
-    private static object? products;
-    private static MethodInfo? hasSent, rackWriter, mixWriter;
-    private static bool graceLogged, mtuLogged, rackLogged, mixerLogged;
+    private static object? hostQueue, products;
+    private static MethodInfo? hasSent, rackSend, mixWriter;
+    private static string loadStage = "";
+    private static bool graceLogged, mtuLogged, steamSeen, rackLogged, mixerLogged;
     private static bool queueBudget, transportTimeout;
     [ThreadStatic] private static bool releasing;
     private static double nextCheck;
@@ -45,7 +46,7 @@ public sealed partial class Mod : MelonMod
             using var input = File.OpenRead(path);
             using var sha = System.Security.Cryptography.SHA256.Create();
             if (Convert.ToHexString(sha.ComputeHash(input)) !=
-                "E775C97DA277DA8EB1A90265478F3B65C9C3D6464AFF4F7255D45280A1D1181F")
+                "CFDA14BE3C5C2FDA2850C996D259A4009CA6C5E4567B78ADA051CC2EA06507AF")
             {
                 Warn("Unsupported game build. No patches applied.");
                 return;
@@ -56,15 +57,14 @@ public sealed partial class Mod : MelonMod
         bool mtu = config.CreateEntry("LimitSteamMessages", true).Value;
         bool grace = config.CreateEntry("ClientProgressGrace", true).Value;
         bool racks = config.CreateEntry("ExperimentalRackOrder", true).Value;
-        bool cleanup = config.CreateEntry("CloseStaleSessions", true).Value;
-        bool indicator = config.CreateEntry("ShowMenuStatus", true).Value;
         bool mixers = config.CreateEntry("OrderMixingStations", true).Value;
+        bool indicator = config.CreateEntry("ShowMenuStatus", true).Value;
         bool overlay = config.CreateEntry("CloseStaleLoadingScreen", true).Value;
         queueBudget = config.CreateEntry("IncreaseSteamQueue", true).Value;
         transportTimeout = config.CreateEntry("ExtendSteamTimeout", true).Value;
         bool guard = config.CreateEntry("HoldRefusedMessages", true).Value;
-        report?.Note("CONFIG", $"Mixers={mixers}, loading screen={overlay}, Steam queue={queueBudget}, Steam timeout={transportTimeout}, hold refused messages={guard}.");
-        report?.Note("BUILD", $"0.4.7f12 IL2CPP verified. Message limit={mtu}, grace={grace}, racks={racks}, session cleanup={cleanup}.");
+        report?.Note("CONFIG", $"Racks={racks}, mixers={mixers}, loading screen={overlay}, Steam queue={queueBudget}, Steam timeout={transportTimeout}, hold refused messages={guard}.");
+        report?.Note("BUILD", $"0.4.8f10 IL2CPP verified. Message limit={mtu}, grace={grace}.");
 
         // Game interop assemblies are generated on the user's first MelonLoader launch.
         foreach (var name in new[] { "Assembly-CSharp", "Il2CppFishNet.Runtime" })
@@ -75,29 +75,28 @@ public sealed partial class Mod : MelonMod
         const string load = "ScheduleOne.Persistence.LoadManager";
         Hook("FishySteamworks.Server.ServerSocket", "OnRemoteConnectionState", 1, nameof(HostTransport), prefix: true);
         Hook("FishySteamworks.Client.ClientSocket", "OnLocalConnectionState", 1, nameof(ClientTransport), prefix: true);
-        Hook(load, "LoadAsClient", 1, nameof(Joining), prefix: true);
+        // The native compiler inlines many small methods, so a patch on them never runs.
+        // Every method below has a direct caller in the game or is called through a table or delegate.
+        Hook(load, "JoinGame", 1, nameof(Joining), first: typeof(string));
         if (guard) EnableSendGuard();
         if (mtu) Hook("FishySteamworks.FishySteamworks", "GetMTU", 1, nameof(Mtu), typeof(int));
         bool start = Hook(queue, "OnStartClient", 0, nameof(StartClient));
-        bool progress = Hook(queue, "RpcLogic___SetReplicationTask_2971853958", 2, nameof(TaskChanged),
-            second: typeof(string));
-        bool done = Hook(queue, "RpcLogic___SetReplicationDone_328543758", 1, nameof(ReplicationDone));
-        bool reset = Hook(load, "ExitToMenu", 3, nameof(Reset), prefix: true);
+        bool progress = Hook(queue, "RpcReader___Target_SetReplicationTask_2971853958", 2, nameof(TaskChanged));
+        bool done = Hook(queue, "RpcReader___Target_SetReplicationDone_328543758", 2, nameof(ReplicationDone));
+        bool reset = Hook(load, "ExitToMenu", 2, nameof(Reset), second: typeof(bool), prefix: true);
         if (grace && start && progress && done && reset)
             Hook(queue, "get_LocalPlayerReplicationTimedOut", 0, nameof(Timeout), typeof(bool));
-        Hook(load, "set_LoadStatus", 1, nameof(LoadChanged));
-        Hook(load, "set_IsGameLoaded", 1, nameof(Completed), first: typeof(bool));
+        Hook(load, "InvokeOnLoadComplete", 0, nameof(Completed));
         Hook("ScheduleOne.Networking.FishNetSteamAuthenticator", "OnHostAuthenticationResult",
             2, nameof(AuthResult), second: typeof(bool));
-        Hook(queue, "OnSpawnServer", 1, nameof(PeerJoined));
-        Hook(queue, "SetReplicationTask", 2, nameof(PeerTask), second: typeof(string));
-        bool finishing = Hook(queue, "SetReplicationDone", 1, nameof(PeerFinishing), prefix: true);
-        bool disconnected = EnableDisconnect(cleanup && reset);
-        if ((racks || mixers) && reset && finishing && disconnected) EnableStationOrder(racks, mixers);
+        bool disconnected = Hook("ScheduleOne.Networking.FishNetSteamAuthenticator",
+            "ServerManager_OnRemoteConnectionState", 2, nameof(PeerConnection), prefix: true);
+        bool joined = disconnected && Hook(queue, "OnSpawnServer", 1, nameof(PeerJoined));
+        if ((racks || mixers) && reset && joined) EnableStationOrder(racks, mixers);
         if (overlay && done && reset) EnableScreenGuard();
         if (indicator) Hook("ScheduleOne.UI.MainMenu.MainMenuController", "Start", 0, nameof(MenuReady));
         if (report == null) partialSetup = true;
-        customSetup = !(mtu && grace && racks && cleanup && mixers && overlay && queueBudget && transportTimeout && guard);
+        customSetup = !(mtu && grace && racks && mixers && overlay && queueBudget && transportTimeout && guard);
         WriteInfo("Initialization complete. Check for skipped hooks above.");
     }
 
@@ -117,7 +116,9 @@ public sealed partial class Mod : MelonMod
             uint connection = SteamLimits.Changed(socket, update, server, queueBudget && !HoldingSends, transportTimeout,
                 (code, message) => report?.Note(code, message));
             // Steam can reuse a handle. Nothing held for an earlier peer may reach the next one.
-            if (connection != 0) ForgetSends(connection);
+            if (connection == 0) return;
+            ForgetSends(connection);
+            if (!server) steamSeen = true;
         }
         catch (Exception ex)
         {
@@ -125,9 +126,12 @@ public sealed partial class Mod : MelonMod
         }
     }
 
+    // Runs after the original, which may first leave a running world and reset the previous attempt.
     private static void Joining(object __instance)
     {
         Client.Finish();
+        steamSeen = false;
+        loadStage = "";
         BeginScreenCheck(__instance);
         menuVisible = false;
         report?.End(Local, "New join attempt.", JoinLog.Outcome.NotCompleted);
@@ -188,40 +192,54 @@ public sealed partial class Mod : MelonMod
         Client.Start();
         timedOut = false;
         report?.Stage(Local, "ReplicationStart");
+        if (loadManager != null && !steamSeen)
+            report?.Note("TRANSPORT", "This join does not use the Steam transport. The Steam options have no effect on it.");
         graceLogged = false;
         MelonLogger.Msg("Local replication started.");
     }
 
-    private static void TaskChanged(string __1)
+    private static void TaskChanged(object __instance)
     {
-        if (!Client.Progress(__1, Now)) return;
-        var stage = JoinPolicy.Stage(__1);
-        report?.Stage(Local, stage);
-        MelonLogger.Msg("Replication: " + stage);
+        try
+        {
+            var task = Read(__instance, "CurrentReplicationTask") as string;
+            if (!Client.Progress(task, Now)) return;
+            var stage = JoinPolicy.Stage(task);
+            report?.Stage(Local, stage);
+            MelonLogger.Msg("Replication: " + stage);
+        }
+        catch { /* Without progress the original timer applies. */ }
     }
 
-    private static void ReplicationDone()
+    private static void ReplicationDone(object __instance)
     {
+        try { if (!Flag(__instance, "ReplicationDoneForLocalPlayer")) return; }
+        catch { return; }
         Client.Finish();
         report?.End(Local, "Received replication completion. World readiness is separate.", JoinLog.Outcome.Received);
         MarkReplicationDone();
     }
 
-    private static void LoadChanged(object __0)
+    // The game sets its load status in inlined code, so read it during a tracked join instead.
+    private static void WatchLoading()
     {
+        if (loadManager == null || receivedDone) return;
         try
         {
-            var stage = JoinPolicy.Stage(__0?.ToString());
-            if (stage != "Other") report?.Stage(Local, stage);
+            var stage = JoinPolicy.Stage(Read(loadManager, "LoadStatus")?.ToString());
+            if (stage == "Other" || stage == loadStage) return;
+            loadStage = stage;
+            report?.Stage(Local, stage);
         }
         catch { /* A diagnostic must not break loading. */ }
     }
 
-    private static void Completed(bool __0)
+    private static void Completed()
     {
-        if (!__0) return;
         Client.Finish();
-        report?.End(Local, "World loaded.", JoinLog.Outcome.Completed);
+        // The game opens the world after its timer expires even if data is still missing.
+        if (timedOut) report?.End(Local, "The game opened the world after its replication timer expired. World data may be missing.", JoinLog.Outcome.NotCompleted);
+        else report?.End(Local, "World loaded.", JoinLog.Outcome.Completed);
         WorldReady();
         WriteInfo("World loaded.");
     }
@@ -247,7 +265,7 @@ public sealed partial class Mod : MelonMod
         else report?.Note("AUTH_FAILED", "Host rejected authentication. Verify Steam login and retry with a fresh invite. The cause was not provided.");
     }
 
-    private static void PeerJoined(object __0)
+    private static void PeerJoined(object __instance, object __0)
     {
         try
         {
@@ -259,41 +277,82 @@ public sealed partial class Mod : MelonMod
                 Stations.Discard(key);
                 report?.End(old.Label, "New replication attempt.", JoinLog.Outcome.NotCompleted);
             }
-            var peer = Peers[key] = new Peer(Now);
+            hostQueue = __instance;
+            var peer = Peers[key] = new Peer(__0, Now);
             report?.Stage(peer.Label, "Starting");
         }
         catch { Warn("Peer diagnostics unavailable."); }
     }
 
-    private static void PeerTask(object __0, string __1)
+    private static void PeerConnection(object __0, object __1)
     {
         try
         {
-            if (!Peers.TryGetValue(Pointer(__0), out var peer)) return;
-            peer.Last = Now;
-            peer.Warned = false;
-            var stage = JoinPolicy.Stage(__1);
-            if (peer.Stage == stage) return;
-            peer.Stage = stage;
-            report?.Stage(peer.Label, stage);
-            MelonLogger.Msg($"Server: {stage} at {Now - peer.Start:F1}s.");
+            var state = __1.GetType().GetField("ConnectionState")?.GetValue(__1)?.ToString();
+            if (state is not ("Started" or "Stopped")) return;
+            // FishNet can reuse a connection object after a disconnect.
+            var key = Pointer(__0);
+            Stations.Discard(key);
+            Peers.Remove(key, out var peer);
+            if (state == "Started")
+            {
+                if (peer != null) report?.End(peer.Label, "Connection replaced.", JoinLog.Outcome.NotCompleted);
+                WriteInfo("Remote connection opened. Waiting for authentication.");
+            }
+            else if (peer != null)
+            {
+                report?.End(peer.Label, "Disconnected before replication completed. Compare the other PC's log.", JoinLog.Outcome.NotCompleted);
+                Warn($"Server: disconnected during {peer.Stage} after {Now - peer.Start:F1}s.");
+            }
+            else WriteInfo("Remote connection closed outside tracked replication.");
         }
-        catch { /* Diagnostics only. */ }
+        catch { Warn("Remote connection change could not be read."); }
     }
 
-    private static void PeerFinishing(object __0)
+    // The game sends stage and completion updates from inlined code. Read the queue
+    // it sends them from. This never changes the queue or a peer.
+    private static void WatchPeers()
     {
+        if (hostQueue == null || Peers.Count == 0) return;
         try
         {
-            var key = Pointer(__0);
-            Stations.Pump(Now, Warn, key);
-            if (Peers.Remove(key, out var peer))
+            var map = Read(hostQueue, "requestsByConnection")!;
+            foreach (var pair in Peers.ToArray())
             {
-                report?.End(peer.Label, $"Host sending completion after {Now - peer.Start:F1}s. Client receipt unknown.", JoinLog.Outcome.Sent);
-                MelonLogger.Msg($"Server: sending completion after {Now - peer.Start:F1}s.");
+                var peer = pair.Value;
+                var waiting = (bool)map.GetType().GetMethod("ContainsKey")!.Invoke(map, new[] { peer.Connection })!
+                    ? map.GetType().GetMethod("get_Item")!.Invoke(map, new[] { peer.Connection }) : null;
+                int count = waiting == null ? 0 : (int)Read(waiting, "Count")!;
+                if (peer.Queue.Update(count, Now))
+                {
+                    Stations.Pump(Now, Warn, pair.Key);
+                    Peers.Remove(pair.Key);
+                    report?.End(peer.Label, $"Host sent all queued join data after {Now - peer.Start:F1}s. Client receipt unknown.", JoinLog.Outcome.Sent);
+                    MelonLogger.Msg($"Server: queued join data sent after {Now - peer.Start:F1}s.");
+                    continue;
+                }
+                if (count > 0) ShowStage(peer, waiting!);
+                if (peer.Warned || Now - peer.Queue.Last < 20) continue;
+                peer.Warned = true;
+                Warn($"Server: no progress for 20s at {peer.Stage}. This alone does not prove a stall.");
             }
         }
-        catch { Warn("Unable to flush before replication completion."); }
+        catch
+        {
+            hostQueue = null;
+            Warn("Host progress could not be read. Only connection changes are logged from now on.");
+        }
+    }
+
+    private static void ShowStage(Peer peer, object waiting)
+    {
+        var request = waiting.GetType().GetMethod("get_Item")!.Invoke(waiting, new object[] { 0 })!;
+        var name = request.GetType().GetProperties().Where(p => p.PropertyType == typeof(string)).Take(2).ToArray();
+        var stage = JoinPolicy.Stage(name.Length == 1 ? name[0].GetValue(request) as string : null);
+        if (peer.Stage == stage) return;
+        peer.Stage = stage;
+        report?.Stage(peer.Label, stage);
+        MelonLogger.Msg($"Server: {stage} at {Now - peer.Start:F1}s.");
     }
 
     private static void Reset()
@@ -302,7 +361,7 @@ public sealed partial class Mod : MelonMod
         Client.Finish();
         products = null;
         Peers.Clear();
-        closing = null;
+        hostQueue = null;
         Stations.Clear();
         rackLogged = false;
         mixerLogged = false;
@@ -325,12 +384,13 @@ public sealed partial class Mod : MelonMod
 
     // Both initial station operations can depend on definitions still in flight.
     // Broadcast operations and changes to game state are left to the game.
+    // Build 0.4.8f10 also waits for these definitions itself. Until a two-player
+    // test confirms that, this stays as a second check. It holds nothing the game already ordered.
     private void EnableStationOrder(bool racks, bool mixers)
     {
         const string product = "ScheduleOne.Product.ProductManager";
         const string rack = "ScheduleOne.ObjectScripts.DryingRack";
         const string mixer = "ScheduleOne.ObjectScripts.MixingStation";
-        const string writer = "RpcWriter___Target_PleaseReceiveOp_1575047616";
         const string mix = "RpcWriter___Target_SetMixOperation_1073078804";
         try
         {
@@ -345,8 +405,9 @@ public sealed partial class Mod : MelonMod
         {
             try
             {
-                rackWriter = Resolve(rack, writer, 2);
-                Hook(rack, writer, 2, nameof(BeforeRack), first: connection, prefix: true);
+                // The targeted writer is inlined here, so a patch on it never runs.
+                rackSend = Resolve(rack, "PleaseReceiveOp", 2);
+                Hook(rack, "PleaseReceiveOp", 2, nameof(BeforeRack), first: connection, prefix: true);
             }
             catch { Warn("Skipped rack ordering for this build."); }
         }
@@ -367,8 +428,10 @@ public sealed partial class Mod : MelonMod
     private static IntPtr Pointer(object value) =>
         (IntPtr)(value.GetType().GetProperty("Pointer")!.GetValue(value) ?? IntPtr.Zero);
 
-    private static bool Flag(object value, string name) =>
-        (bool)value.GetType().GetProperty(name)!.GetValue(value)!;
+    private static object? Read(object value, string name) =>
+        value.GetType().GetProperty(name)!.GetValue(value);
+
+    private static bool Flag(object value, string name) => (bool)Read(value, name)!;
 
     private static bool BeforeRack(object __instance, object __0, object __1) =>
         BeforeStation(__instance, __0, __1, null);
@@ -416,7 +479,7 @@ public sealed partial class Mod : MelonMod
                     try
                     {
                         if (mixer) mixWriter!.Invoke(station, new object[] { connection, operation, mixTime!.Value });
-                        else rackWriter!.Invoke(station, new[] { connection, operation });
+                        else rackSend!.Invoke(station, new[] { connection, operation });
                     }
                     finally { releasing = false; }
                 }, Now);
@@ -445,14 +508,10 @@ public sealed partial class Mod : MelonMod
     {
         CheckScreen();
         OfferSends();
-        if ((Stations.Count == 0 && Peers.Count == 0) || Now < nextCheck) return;
+        if (Now < nextCheck) return;
         nextCheck = Now + 0.05;
-        foreach (var peer in Peers.Values)
-        {
-            if (peer.Warned || Now - peer.Last < 20) continue;
-            peer.Warned = true;
-            Warn($"Server: no stage update for 20s at {peer.Stage}. This alone does not prove a stall.");
-        }
+        WatchLoading();
+        WatchPeers();
         Stations.Pump(Now, Warn);
     }
 
@@ -460,10 +519,16 @@ public sealed partial class Mod : MelonMod
     private sealed class Peer
     {
         internal readonly string Label = $"Host / peer {++sequence}";
+        internal readonly object Connection;
+        internal readonly HostQueue Queue;
         internal readonly double Start;
-        internal double Last;
         internal string Stage = "Starting";
         internal bool Warned;
-        internal Peer(double start) => Start = Last = start;
+        internal Peer(object connection, double start)
+        {
+            Connection = connection;
+            Queue = new HostQueue(start);
+            Start = start;
+        }
     }
 }

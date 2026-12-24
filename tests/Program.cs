@@ -80,6 +80,8 @@ Check(!host.Update(5, 31) && host.Last == 31, "Added join data counts as activit
 Check(host.Update(0, 40), "Emptied host queue ends the attempt");
 var other = new HostQueue(40);
 Check(!other.Update(0, 41), "Host queue state is separate for each peer");
+Check(JoinPolicy.WithoutSelection(0x1F7) == 0x1B7 && JoinPolicy.WithoutSelection(0x1B7) == 0x1B7 &&
+      JoinPolicy.WithoutSelection(0x07) == 0x87, "Console selection turned off without touching other input modes");
 Check(JoinPolicy.LimitMtu(524288) == 524288, "Exact Steam ceiling unchanged");
 Check(JoinPolicy.Stage("Syncing NPC Behaviors...") == "NPCBehaviors", "Space-separated NPC status");
 Check(JoinPolicy.Stage("Spawning Player") == "SpawningPlayer", "Space-separated spawn status");

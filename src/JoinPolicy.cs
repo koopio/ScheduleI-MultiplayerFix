@@ -5,6 +5,9 @@ internal sealed class JoinPolicy
     // Stay below Steam's 512 KiB ceiling. Let FishNet do its own framing and splitting.
     internal static int LimitMtu(int original) => original > 512 * 1024 ? 511 * 1024 : original;
 
+    // Windows console input mode without quick edit (0x40). The flag 0x80 makes that change apply.
+    internal static uint WithoutSelection(uint mode) => (mode & ~0x40u) | 0x80;
+
     private bool joining;
     private double lastProgress;
     private double? firstTimeout;

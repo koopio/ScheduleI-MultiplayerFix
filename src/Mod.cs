@@ -63,8 +63,10 @@ public sealed partial class Mod : MelonMod
         queueBudget = config.CreateEntry("IncreaseSteamQueue", true).Value;
         transportTimeout = config.CreateEntry("ExtendSteamTimeout", true).Value;
         bool guard = config.CreateEntry("HoldRefusedMessages", true).Value;
+        bool console = config.CreateEntry("IgnoreConsoleClicks", true).Value;
         report?.Note("CONFIG", $"Racks={racks}, mixers={mixers}, loading screen={overlay}, Steam queue={queueBudget}, Steam timeout={transportTimeout}, hold refused messages={guard}.");
-        report?.Note("BUILD", $"0.4.8f10 IL2CPP verified. Message limit={mtu}, grace={grace}.");
+        report?.Note("BUILD", $"0.4.8f10 IL2CPP verified. Message limit={mtu}, grace={grace}, ignore console clicks={console}.");
+        if (console) EnableConsoleGuard();
 
         // Game interop assemblies are generated on the user's first MelonLoader launch.
         foreach (var name in new[] { "Assembly-CSharp", "Il2CppFishNet.Runtime" })
@@ -96,7 +98,7 @@ public sealed partial class Mod : MelonMod
         if (overlay && done && reset) EnableScreenGuard();
         if (indicator) Hook("ScheduleOne.UI.MainMenu.MainMenuController", "Start", 0, nameof(MenuReady));
         if (report == null) partialSetup = true;
-        customSetup = !(mtu && grace && racks && mixers && overlay && queueBudget && transportTimeout && guard);
+        customSetup = !(mtu && grace && racks && mixers && overlay && queueBudget && transportTimeout && guard && console);
         WriteInfo("Initialization complete. Check for skipped hooks above.");
     }
 

@@ -9,12 +9,13 @@ using MultiplayerFix;
 [assembly: MelonGame("TVGS", "Schedule I")]
 
 // Test fixture only. Every phase uses fresh Steam socket pairs on this PC and no
-// lobby operations. Sends go through the patched binding, so the installed mod's
-// send guard is part of the test. Compare a run with that preference on and off.
+// lobby operations. Phases marked "game transport" send with the game's own
+// FishySteamworks code, so they show whether the installed mod's send guard works
+// in the game. Compare a run with that preference on and off.
 public sealed class LocalTransportCheck : MelonMod
 {
     private sealed record Phase(string Name, bool Limits, int Chunk, int Count, int Pairs = 1,
-        double Deaf = 0, bool Drop = false);
+        double Deaf = 0, bool Drop = false, bool Game = false);
 
     // Deaf: the first receiver ignores its messages for this long. Drop: the
     // first connection closes while data is still waiting.
@@ -27,7 +28,9 @@ public sealed class LocalTransportCheck : MelonMod
         new("largest message", true, 511 * 1024, 8),
         new("slow peer beside a normal peer", true, 65536, 64, 2, 5),
         new("disconnect with data waiting", true, 65536, 64, 2, 0, true),
-        new("small messages", true, 1024, 4096)
+        new("small messages", true, 1024, 4096),
+        new("game transport", false, 65536, 64, Game: true),
+        new("game transport, small messages", false, 1024, 4096, Game: true)
     };
 
     private sealed class Pair
@@ -42,7 +45,9 @@ public sealed class LocalTransportCheck : MelonMod
     private readonly List<Pair> pairs = new();
     private readonly Il2CppStructArray<IntPtr>[] inbox = new Il2CppStructArray<IntPtr>[1];
     private Type? handle, identity, callback, information, listenSocket;
-    private MethodInfo? create, send, receive, close, release;
+    private MethodInfo? create, send, receive, close, release, gameSend;
+    private ConstructorInfo? gameSegment;
+    private object? gameSocket;
     private int phase = -1;
     private bool finished;
     private string refusal = "";
@@ -104,6 +109,13 @@ public sealed class LocalTransportCheck : MelonMod
         information = Steam("SteamNetConnectionInfo_t");
         listenSocket = Steam("HSteamListenSocket");
         inbox[0] = new Il2CppStructArray<IntPtr>(1);
+        var socket = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(a => a.GetType("Il2CppFishySteamworks.Client.ClientSocket")).First(t => t != null)!;
+        gameSend = socket.BaseType!.GetMethods().Single(m => m.Name == "Send" && m.GetParameters().Length == 3);
+        gameSegment = gameSend.GetParameters()[1].ParameterType
+            .GetConstructor(new[] { typeof(Il2CppStructArray<byte>), typeof(int), typeof(int) })!;
+        // Never opened or connected. It only runs the game's code for one send.
+        gameSocket = Activator.CreateInstance(socket);
     }
 
     private void Start(int index)
@@ -155,13 +167,23 @@ public sealed class LocalTransportCheck : MelonMod
                 Fill(payload, i);
                 Marshal.Copy(payload, 0, memory, plan.Chunk);
                 object?[] args = { pair.Tx, memory, (uint)plan.Chunk, 8, 0L };
-                var result = send!.Invoke(null, args)!.ToString()!;
+                var result = plan.Game ? SendWithGame(pair, payload) : send!.Invoke(null, args)!.ToString()!;
                 pair.Attempted++;
                 if (result == "k_EResultOK") pair.Accepted++;
                 else refusal = result;
             }
         }
         finally { Marshal.FreeHGlobal(memory); }
+    }
+
+    private string SendWithGame(Pair pair, byte[] payload)
+    {
+        // The game appends one byte for the channel. Channel 0 is reliable.
+        var buffer = new Il2CppStructArray<byte>(payload.Length + 16);
+        Marshal.Copy(payload, 0, buffer.Pointer + 4 * IntPtr.Size, payload.Length);
+        var segment = gameSegment!.Invoke(new object[] { buffer, 0, payload.Length });
+        try { return gameSend!.Invoke(gameSocket, new[] { pair.Tx, segment, (byte)0 })!.ToString()!; }
+        catch (TargetInvocationException) { return "game error after a refusal"; }
     }
 
     private static void Fill(byte[] data, int index)
@@ -186,10 +208,10 @@ public sealed class LocalTransportCheck : MelonMod
                 // SteamNetworkingMessage_t begins with the data pointer and its size.
                 int size = Marshal.ReadInt32(message, IntPtr.Size);
                 Fill(expected, pair.Received);
-                if (size != plan.Chunk) pair.Damaged++;
+                if (size != plan.Chunk + (plan.Game ? 1 : 0)) pair.Damaged++;
                 else
                 {
-                    Marshal.Copy(Marshal.ReadIntPtr(message), data, 0, size);
+                    Marshal.Copy(Marshal.ReadIntPtr(message), data, 0, data.Length);
                     if (!data.AsSpan().SequenceEqual(expected)) pair.Damaged++;
                 }
                 pair.Received++;
